@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "chainwraith",
+  "title": "Chainwraith",
+  "description": "A chained, armored revenant with an eerie green glow.",
+  "triangles": 57366,
+  "height_m": 1.85,
+  "texture_resolution": [
+    2048,
+    2048
+  ],
+  "textures": [
+    "basecolor",
+    "normal",
+    "roughness",
+    "metallic"
+  ],
+  "source_format": "FBX",
+  "rigging_upload_format": "OBJ + MTL in ZIP",
+  "mixamo_ready": true,
+  "rigged": false
+}

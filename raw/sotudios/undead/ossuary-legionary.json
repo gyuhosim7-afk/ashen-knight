@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "ossuary-legionary",
+  "title": "Ossuary Legionary",
+  "description": "A skeletal foot soldier equipped with dark plated armor.",
+  "triangles": 35320,
+  "height_m": 1.85,
+  "texture_resolution": [
+    2048,
+    2048
+  ],
+  "textures": [
+    "basecolor",
+    "normal",
+    "roughness",
+    "metallic"
+  ],
+  "source_format": "FBX",
+  "rigging_upload_format": "OBJ + MTL in ZIP",
+  "mixamo_ready": true,
+  "rigged": false
+}
