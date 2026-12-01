@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "pack": {
+    "id": "corrupted-enemy-pack",
+    "title": "Corrupted Enemy Pack",
+    "subtitle": "Five Mixamo-ready corrupted characters",
+    "version": "1.0.0",
+    "description": "Five coordinated corrupted dark-fantasy enemies with Mixamo-ready upload files, textured FBX source models and reusable 2K PBR texture sets.",
+    "license": "CC-BY-4.0",
+    "attribution": "Corrupted Enemy Pack by Sotudios.",
+    "public_path": "/HostRoot/Assets/Corrupted-EnemyPack/",
+    "download_name": "corrupted-enemy-pack-v1.0.0.zip",
+    "hero": "Hero.png",
+    "promo": "Promo.png",
+    "seo_title": "Free Corrupted Enemy Pack \u2014 Mixamo-Ready 3D Models | Sotudios",
+    "seo_headline": "Corrupted Enemy Pack: five free Mixamo-ready 3D characters",
+    "seo_keywords": "free corrupted enemy 3D models, Mixamo-ready dark fantasy characters, game monsters, FBX, OBJ, PBR textures",
+    "marketing_subtitle": "5 free Mixamo-ready corrupted enemies",
+    "card_eyebrow": "Free Mixamo-ready corrupted pack"
+  },
+  "character_count": 5,
+  "triangle_count": 272852,
+  "texture_resolution": [
+    2048,
+    2048
+  ],
+  "mixamo_ready": true,
+  "rigged": false,
+  "characters": [
+    "the-blight",
+    "the-corruptor",
+    "unholy-knight",
+    "warpstone-golem",
+    "withered-elf"
+  ]
+}
