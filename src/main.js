@@ -1138,7 +1138,7 @@ function enterTown() {
   player.pos.copy(townWorld.spawn); player.face = Math.PI; player.state = 'move'; player.combo = 0; player.queued = false;
   knight.play('idle'); cam.yaw = 0; cam.pitch = 0.48; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
   scene.background = new THREE.Color(0x171b24); scene.fog = new THREE.FogExp2(0x171b24, 0.012);
-  document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('townLaunch').classList.add('hidden');
+  document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('townLaunch').classList.add('hidden'); $('exitArrow').classList.add('hidden');
   $('lockHint').textContent = '화면을 드래그해 시점을 회전 · WASD 이동 · E 또는 던전 입장';
   refreshTownPanel(); updateHud(); updateGoldHud();
 }
@@ -1146,6 +1146,7 @@ function enterDungeon() {
   if (sceneMode === 'dungeon' || !townWorld) return;
   sceneMode = 'dungeon'; townWorld.group.visible = false; document.body.classList.remove('town');
   $('townPanel').classList.add('hidden'); $('townLaunch').classList.remove('hidden');
+  $('lockHint').textContent = '화면을 클릭하면 마우스로 시점이 돌아가요 · ESC로 풀기';
   scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32); trail.visible = true; trailPts.length = 0;
   cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
   buildFloor(Inv.checkpoint?.floor || floor || 1); camTarget.copy(player.pos); updateHud(); updateGoldHud();
