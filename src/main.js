@@ -1093,9 +1093,9 @@ if (townLaunch) townLaunch.addEventListener('click', event => {
   event.preventDefault();
   Inv.experience = heroXp; Inv.save(); Save.flush();
   checkpointReloadSafe = true;
+  autoUpdater.setReloadTarget(townLaunch.href);
   autoUpdater.check().then(() => {
     if (autoUpdater.pending) {
-      autoUpdater.setReloadTarget(townLaunch.href);
       autoUpdater.tryApply();
     } else {
       checkpointReloadSafe = false;
