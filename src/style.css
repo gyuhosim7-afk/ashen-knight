@@ -68,11 +68,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 .skill-btn.locked { border-color: #625844; color: #a89b83; background: #100e0cdd; }
 #skillBar .skill-btn.locked .skill-cd { color: #e4bd72; font: 10px/1 monospace; }
 @media (pointer: coarse) {
-  #skillBar { bottom: max(228px, calc(env(safe-area-inset-bottom) + 212px)); gap: 6px; }
+  #skillBar { left: auto; right: max(24px, env(safe-area-inset-right)); bottom: max(228px, calc(env(safe-area-inset-bottom) + 212px)); transform: none; gap: 6px; }
   .skill-btn { width: min(25vw, 80px); min-width: 68px; height: 62px; font-size: 13px; }
 }
 @media (pointer: coarse) and (max-height: 520px) {
-  #skillBar { bottom: max(116px, calc(env(safe-area-inset-bottom) + 104px)); }
+  #skillBar { bottom: max(218px, calc(env(safe-area-inset-bottom) + 184px)); }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #skillBar { right: max(170px, calc(env(safe-area-inset-right) + 156px)); }
 }
 #minimapFrame { position: absolute; top: max(120px, calc(env(safe-area-inset-top) + 114px)); right: max(14px, env(safe-area-inset-right)); width: 142px; padding: 5px; border: 1px solid #80623c; border-radius: 4px; background: #100d0be0; box-shadow: 0 2px 12px #0009; color: #d8c8a0; font: 13px/1.2 "Apple SD Gothic Neo", sans-serif; }
 #minimapFrame b { display: block; padding: 0 2px 3px; color: #f2c04a; font-weight: normal; }
