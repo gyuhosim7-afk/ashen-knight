@@ -1133,6 +1133,7 @@ function enterTown() {
   if (level) level.visible = false;
   enemies.forEach(e => { e.root.visible = false; e.bar.classList.add('hidden'); });
   projectiles.forEach(p => { p.s.visible = false; }); pickups.forEach(p => { p.s.visible = false; });
+  Loot.clear(); trail.visible = false; trailPts.length = 0;
   townWorld.group.visible = true;
   player.pos.copy(townWorld.spawn); player.face = Math.PI; player.state = 'move'; player.combo = 0; player.queued = false;
   knight.play('idle'); cam.yaw = 0; cam.pitch = 0.48; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
@@ -1145,13 +1146,13 @@ function enterDungeon() {
   if (sceneMode === 'dungeon' || !townWorld) return;
   sceneMode = 'dungeon'; townWorld.group.visible = false; document.body.classList.remove('town');
   $('townPanel').classList.add('hidden'); $('townLaunch').classList.remove('hidden');
-  scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
+  scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32); trail.visible = true; trailPts.length = 0;
   cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
   buildFloor(Inv.checkpoint?.floor || floor || 1); camTarget.copy(player.pos); updateHud(); updateGoldHud();
 }
 $('townLaunch')?.addEventListener('click', event => { event.preventDefault(); enterTown(); });
 $('townEnter')?.addEventListener('click', enterDungeon);
-Inv.onChange = refreshTownPanel;
+Inv.onChange = st => { applyEquip(st); refreshTownPanel(); };
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);
