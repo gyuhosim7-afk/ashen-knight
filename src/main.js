@@ -933,9 +933,11 @@ function saveEnteredRoom() {
   roomCheckpointIndex = roomIndex;
   Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex };
   Inv.save(); message(`체크포인트 저장 · ${floor}층 ${roomIndex + 1}번 방`, 1.5);
-  if (autoUpdater?.pending) {
+  if (autoUpdater) {
     checkpointReloadSafe = true;
-    try { autoUpdater.tryApply(); } finally { checkpointReloadSafe = false; }
+    void autoUpdater.check()
+      .then(() => autoUpdater.tryApply())
+      .finally(() => { checkpointReloadSafe = false; });
   }
 }
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); updateSkillHud(); }
