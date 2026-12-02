@@ -9,6 +9,7 @@ import { Loot } from './items/loot.js';
 import { sfx } from './core/sfx.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
+import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders, cut } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
@@ -231,7 +232,7 @@ const TWO_HAND = [
 ];
 let ATTACKS = ONE_HAND, handsMode = 'one';
 // 층 상태(여러 곳에서 쓰므로 위에서 먼저 선언)
-let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
+let beats = [], exitGuardsLeft = 0, exitBeam, grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
 Inv.init({ say: t => message(t, 1.6), onChange: st => applyEquip(st), onDrop: it => { const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face)); Loot.dropItem(player.pos.clone().addScaledVector(f, 1.4), it, 0.6); },
   onToggle: open => { if (open) { input.mouseHeld = false; input.mouseBlock = false; } } });
 const _wb = baseOf(Inv.equip.weapon || { baseId: 'blade1' }), _sb = Inv.equip.shield ? baseOf(Inv.equip.shield) : null;
@@ -318,7 +319,7 @@ class Enemy {
     this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
     if (Math.random() < 0.22) spawnPickup(this.pos.clone());
     Loot.dropFrom(this);
-    if (!portalOpen && floorKills >= Math.ceil(floorEnemyCount * 0.6)) { portalOpen = true; message('붉은 문이 열렸다'); }
+    if (this.exitGuard && --exitGuardsLeft <= 0 && !portalOpen) { portalOpen = true; message('수호자를 쓰러뜨렸다. 붉은 문이 열렸다', 3); }
   }
   setFlash(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
   update(dt) {
@@ -627,7 +628,7 @@ function buildFloor(n) {
   const d = generate(Date.now() ^ (n * 7919)); grid = d.grid; const r = d.rand;
   const built = buildMeshes(d, M); level = built.group; scene.add(level);
   for (const tp of built.torches) { const f = glowSprite(fireTex, 1.1); f.position.copy(tp); level.add(f); braziers.push({ pos: f.position, s: f, ph: r() * 10 }); }
-  const rooms = d.rooms;
+  const rooms = d.rooms; beats = makeBeats(rooms.length, n, r);
   const start = toWorld(rooms[0].cx, rooms[0].cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
   // 소품과 화로
   const placed = [];
@@ -657,12 +658,14 @@ function buildFloor(n) {
       placed.push({ x: pos.x, z: pos.z, r: rad });
       if (solid) colliders.push({ x: pos.x, z: pos.z, r: Math.max(0.25, Math.min(m.userData.size.x, m.userData.size.z) * 0.42) });
     }
-    if (ri > 0 && r() < 0.45) {
-      for (let t = 0; t < 8; t++) {
-        const pos = toWorld(rm.x + 1 + Math.floor(r() * (rm.w - 2)), rm.y + 1 + Math.floor(r() * (rm.h - 2)));
-        if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3)) continue;
+    { // 상자: 시작 방과 휴식 방은 꼭(안전하게 줍기 연습, 보상), 도전 방은 자주
+      const bt = beats[ri].type, nCh = bt === 'rest' ? 2 : (bt === 'teach' || r() < chestChance(bt)) ? 1 : 0;
+      for (let c = 0; c < nCh; c++) for (let t = 0; t < 10; t++) {
+        const pos = toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2)));
+        if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3) || (ri === 0 && pos.distanceTo(toWorld(rm.cx, rm.cy)) < 2.2)) continue;
         placed.push({ x: pos.x, z: pos.z, r: 0.6 }); Loot.addChest(pos, r() * 6.28); break;
       }
+      if (bt === 'rest') for (let k = 0; k < 2; k++) spawnPickup(toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2))));   // 회복도 놓아 둠
     }
     const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(-0.1, 0, -0.1));
     const bz = placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
@@ -676,15 +679,21 @@ function buildFloor(n) {
   portal.scale.multiplyScalar(1.4);
   const pg = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: portalTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   pg.position.copy(ep).setY(0.15); level.add(pg); portal.glow = pg; portal.center = ep;
-  // 몹
-  const pool = n === 1 ? ['rotwalker', 'rotwalker', 'legion', 'legion', 'wolf', 'imp', 'apostate', 'abyssal', 'guardian', 'necro'] : ['rotwalker', 'legion', 'legion', 'wolf', 'wolf', 'imp', 'imp', 'apostate', 'apostate', 'abyssal', 'guardian', 'necro', 'necro'];
-  for (let ri = 1; ri < rooms.length; ri++) {
-    const rm = rooms[ri], cnt = 2 + Math.floor(r() * (2 + Math.min(3, n)));
-    for (let k = 0; k < cnt; k++) {
-      const i = rm.x + 1 + Math.floor(r() * (rm.w - 2)), j = rm.y + 1 + Math.floor(r() * (rm.h - 2));
-      const pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 1.2, 0, (r() - 0.5) * 1.2));
-      enemies.push(new Enemy(pool[Math.floor(r() * pool.length)], pos, n));
-    }
+  // 멀리서도 보이는 빛줄기(길 안내: 닫혀 있으면 어둡고 열리면 환하게)
+  exitBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 16, 14, 1, true).translate(0, 8, 0), new THREE.MeshBasicMaterial({ map: Loot.beamTex, color: 0xff3a2a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+  exitBeam.position.copy(ep); level.add(exitBeam);
+  // 몹: 방의 역할(beat)과 강도에 맞춰. 시작 방과 휴식 방은 비어 있고, 출구 수호방에 정예가 있다.
+  const pool = poolFor(n); exitGuardsLeft = 0;
+  const put = (key, rm, spread = 1.0) => {
+    const i = rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), j = rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2));
+    const pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 1.2 * spread, 0, (r() - 0.5) * 1.2 * spread));
+    const e = new Enemy(key, pos, n); enemies.push(e); return e;
+  };
+  for (let ri = 0; ri < rooms.length; ri++) {
+    const rm = rooms[ri], bt = beats[ri];
+    if (bt.type === 'climax') { for (const key of eliteFor(n, r)) { put(key, rm, 1.4).exitGuard = true; exitGuardsLeft++; } continue; }
+    const cnt = enemyCount(bt, n, rm.w * rm.h);
+    for (let k = 0; k < cnt; k++) put(pool[Math.floor(r() * pool.length)], rm);
   }
   floorEnemyCount = enemies.length;
   updateHud(); message(`${n}층 — 잿빛 지하`, 2.2);
@@ -692,6 +701,17 @@ function buildFloor(n) {
 
 function updateGoldHud() { $('goldHud').textContent = `금화 ${Inv.gold.toLocaleString()}`; }
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); }
+// 출구 방향 화살표: 출구가 멀거나 화면 밖이면 가장자리에 보여 준다
+function updateExitArrow() {
+  const el = $('exitArrow'); if (!portal || player.hp <= 0) { el.classList.add('hidden'); return; }
+  const v = portal.center.clone().sub(player.pos).setY(0), dist = v.length();
+  const sc = portal.center.clone().setY(1.2).project(camera), onScreen = sc.z < 1 && Math.abs(sc.x) < 0.85 && Math.abs(sc.y) < 0.8;
+  if (dist < 6 || onScreen) { el.classList.add('hidden'); return; }
+  const ang = Math.atan2(v.dot(camRight()), v.dot(camForward()));        // 0 = 정면, + = 오른쪽
+  el.classList.remove('hidden'); el.classList.toggle('open', portalOpen);
+  el.style.transform = 'translate(-50%, -50%)'; el.children[1].style.transform = `rotate(${ang}rad)`; el.firstElementChild.textContent = portalOpen ? '출구' : '출구(잠김)'; el.lastElementChild.textContent = Math.round(dist) + 'm';
+  const R = Math.min(innerWidth, innerHeight) * 0.36; el.style.left = (innerWidth / 2 + Math.sin(ang) * R * 1.4) + 'px'; el.style.top = (innerHeight * 0.45 - Math.cos(ang) * R) + 'px';
+}
 function updateHud() {
   $('hpFill').style.height = (player.hp / player.maxHp * 100) + '%';
   $('hpText').textContent = Math.ceil(player.hp);
@@ -701,7 +721,7 @@ function updateHud() {
 // ---------- 메인 루프 ----------
 const camTarget = new THREE.Vector3();
 let last = performance.now(), elapsed = 0;
-window.__ak = { cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
+window.__ak = { get beats() { return beats; }, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
@@ -715,6 +735,8 @@ function frame(now) {
   // 출구
   if (portal) {
     portal.glow.material.opacity = portalOpen ? 0.7 + Math.sin(elapsed * 4) * 0.3 : 0.15;
+    if (exitBeam) { exitBeam.material.opacity = portalOpen ? 0.75 + Math.sin(elapsed * 3) * 0.15 : 0.18; exitBeam.material.color.setHex(portalOpen ? 0xffcc44 : 0xff3a2a); }
+    updateExitArrow();
     if (portalOpen && player.hp > 0 && player.pos.distanceTo(portal.center) < 1.5) { buildFloor(floor + 1); player.hp = Math.min(player.maxHp, player.hp + 30); updateHud(); }
   }
   // 화로 불빛: 가까운 4개만 켠다
