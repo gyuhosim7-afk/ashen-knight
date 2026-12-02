@@ -7,5 +7,9 @@
 - Undead Enemy Pack by Sotudios. — CC BY 4.0
 - Fallen Enemy Pack by Sotudios. — CC BY 4.0
   (Models were converted to glTF, reduced in polygon count and texture size, and rescaled.)
+- Blacksmith Weapons Pack by Sotudios. — CC BY 4.0
+- Blacksmith Armor Pack by Sotudios. — CC BY 4.0
+- Dark Dungeon Props by Sotudios. Models created with Meshy. — CC BY 4.0
+  (Weapons, armor and props were reduced in polygon count and texture size.)
 - Dark Fantasy Bestiary – Ashen Streets — Assets by Cinder Gate Assets
 - Dragon 2.5 — by 3DHaupt (free)
