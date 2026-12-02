@@ -29,6 +29,7 @@ export class Knight {
     this.actions = {};
     for (const c of gltf.animations) this.actions[c.name] = this.mixer.clipAction(c);
     this.cur = null; this.curName = '';
+    this.defaultClips = Object.fromEntries(gltf.animations.map(c => [c.name, c]));
 
     // ---- 무기 붙이기 (T자 자세 기준으로 방향을 계산) ----
     this.model.updateMatrixWorld(true);
@@ -72,6 +73,14 @@ export class Knight {
     const n = scene.clone(); const b = new THREE.Box3().setFromObject(n); const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
     const k = 1 / Math.max(sz.x, sz.y); n.scale.setScalar(k); n.position.set(-c.x * k, -c.y * k, -b.min.z * k);
     this.shieldHolder.add(n); this.shieldNode = n;
+  }
+
+  // 동작 묶음 바꾸기: set = { 이름: AnimationClip }. 없는 이름은 기본(칼·방패) 동작을 그대로 쓴다
+  setClipSet(set) {
+    this.mixer.stopAllAction();
+    for (const [name, c] of Object.entries(this.defaultClips)) this.actions[name] = this.mixer.clipAction(c);
+    for (const [name, c] of Object.entries(set || {})) this.actions[name] = this.mixer.clipAction(c);
+    const keep = this.curName; this.cur = null; this.curName = ''; if (keep) this.play(keep, { fade: 0.05 });
   }
 
   play(name, { fade = 0.15, ts = 1, once = false, from = 0 } = {}) {

@@ -130,3 +130,11 @@
 - **배그식 3인칭**이에요. 캐릭터 뒤 어깨 너머 카메라(`src/main.js`의 `cam`: `pitch` 기울기, `dist` 거리, `shoulder` 어깨 쪽 이동, `height` 높이). 처음엔 위에서 내려다보는 시점이었는데 주인이 바꿨어요.
 - 클릭하면 포인터 잠금으로 마우스 시점. WASD는 카메라 기준, 공격·막기는 카메라 정면(`aimDirection`)에 정면 ±35도 안의 몹 자동 보정.
 - 벽은 모두 1.8m 높이예요(카메라가 돌아가서 한쪽만 낮출 수 없음). 카메라와 벽이 겹칠 수 있어 피치는 0.12 이상으로 제한해요.
+
+## 장비 시스템 (L1, 진행 중)
+- 데이터와 숫자: `src/data/items.js`(등급, 기본 장비, 옵션, 유니크, 드롭 확률, 능력치 계산). 저장: `src/core/save.js`(지금은 localStorage, 계정 저장은 `Save.remote`에 연결). 화면: `src/items/inventory.js`(I키), 바닥·상자: `src/items/loot.js`.
+- 아이템은 `{id, baseId, slot, rarity, ilvl, name, affixes:[{k,v}], up}`. 기본값(공격력, 방어력 등)은 `baseOf(item)`에서 가져와요.
+- 공격 피해 = 동작의 `dmg` × 공격력/10. 시작 장비(녹슨 장검 5 + 기본 5)가 공격력 10이에요.
+- 두 손 무기(`twoHand`)는 `TWO_HAND` 공격표와 `tools/anim_libs/axe_lib.glb` 동작을 써요(`setHands`).
+- 모델은 장비가 바뀔 때 `getModel`로 하나씩 불러와요(처음에 20개를 다 받지 않음).
+- 아직 없음: 강화(`up` 값은 이미 있고 능력치에 +10%씩 반영), 마을, 계정 저장, 투구·갑옷의 보이는 모습.

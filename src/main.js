@@ -225,11 +225,18 @@ function readInput() {
 
 // ---------- 플레이어 ----------
 // 시간은 "동작 안의 초". ts는 재생 빠르기. hit=칼이 가장 빠른 순간, swing=궤적이 보이는 구간, chain=다음 타로 이어지는 시점
-const ATTACKS = [
+const ONE_HAND = [
   { clip: 'slash',    ts: 1.7,  hit: 0.58, swing: [0.45, 0.72], chain: 0.88, end: 1.3,  dmg: 15, reach: 2.7, cos: 0.2,  lunge: 0.8 },
   { clip: 'slash_3',  ts: 1.6,  hit: 0.80, swing: [0.55, 0.98], chain: 1.05, end: 1.35, dmg: 17, reach: 2.7, cos: 0.2,  lunge: 0.8 },
   { clip: 'attack_3', ts: 1.35, hit: 0.77, swing: [0.55, 0.98], chain: 99,   end: 1.5,  dmg: 30, reach: 3.0, cos: 0.45, lunge: 1.5, heavy: true },
 ];
+// 두 손 무기(도끼·망치): 도끼 팩 동작. 시간은 동작 안의 초.
+const TWO_HAND = [
+  { clip: 'slash',    ts: 1.5, hit: 0.83, swing: [0.55, 0.95], chain: 1.15, end: 1.7,  dmg: 18, reach: 2.8, cos: 0.2,  lunge: 0.9 },
+  { clip: 'slash_3',  ts: 1.5, hit: 1.0,  swing: [0.8, 1.1],   chain: 1.3,  end: 1.85, dmg: 20, reach: 3.0, cos: -0.1, lunge: 0.9 },
+  { clip: 'attack_3', ts: 1.4, hit: 1.0,  swing: [0.85, 1.3],  chain: 99,   end: 2.3,  dmg: 36, reach: 3.2, cos: 0.3,  lunge: 1.6, heavy: true },
+];
+let ATTACKS = ONE_HAND, handsMode = 'one';
 // 층 상태(여러 곳에서 쓰므로 위에서 먼저 선언)
 let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
 Inv.init({ say: t => message(t, 1.6), onChange: st => applyEquip(st), onDrop: it => { const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face)); Loot.dropItem(player.pos.clone().addScaledVector(f, 1.4), it, 0.6); },
@@ -248,8 +255,21 @@ const player = {
 };
 
 let stats = Inv.stats;
+let axeLib = null;
+async function setHands(mode) {
+  if (mode === handsMode) return;
+  if (mode === 'two') {
+    axeLib ||= await loader.loadAsync('tools/anim_libs/axe_lib.glb');
+    const pick = (n, from) => { const c = axeLib.animations.find(a => a.name === from).clone(); c.name = n; return c; };
+    knight.setClipSet({ idle: pick('idle', 'axe_idle'), walk: pick('walk', 'axe_walk_forward'), run: pick('run', 'axe_run_forward'), slash: pick('slash', 'axe_melee_attack_downward'),
+      slash_3: pick('slash_3', 'axe_melee_attack_horizontal'), attack_3: pick('attack_3', 'axe_melee_attack_backhand'), block_idle: pick('block_idle', 'axe_block_idle'), impact_2: pick('impact_2', 'axe_react_large_gut') });
+    ATTACKS = TWO_HAND;
+  } else { knight.setClipSet(null); ATTACKS = ONE_HAND; }
+  handsMode = mode; if (player.state === 'attack') player.state = 'move';
+}
 function applyEquip(st) {
-  stats = st; player.maxHp = st.hp; player.hp = Math.min(player.hp, player.maxHp); updateHud();
+  stats = st;
+  { const w0 = Inv.equip.weapon; setHands(w0 && baseOf(w0).twoHand ? 'two' : 'one'); } player.maxHp = st.hp; player.hp = Math.min(player.hp, player.maxHp); updateHud();
   const w = Inv.equip.weapon, sh = Inv.equip.shield;
   if (w) getModel(baseOf(w).model).then(m => knight.setWeapon(m));
   if (sh) getModel(baseOf(sh).model).then(m => knight.setShield(m)); else knight.setShield(null);
@@ -424,12 +444,12 @@ function hitPlayer(dmg, src, at) {
   const toSrc = from.sub(player.pos).setY(0).normalize();
   const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face));
   if (player.state === 'block' && f.dot(toSrc) > 0.2) {
-    if (player.blockT < 0.22 && !src.T?.ranged) {
+    if (Inv.equip.shield && player.blockT < 0.22 && !src.T?.ranged) {
       floatText(player.pos, '패링!', 'crit'); spark(player.pos.clone().setY(1.2).addScaledVector(toSrc, 0.7), 0xfff0b0, 2.2);
       if (src.state !== 'dead') { src.state = 'stun'; src.t = 0; src.vel.addScaledVector(toSrc, 6); }
       hitStop = 0.08; return;
     }
-    dmg = Math.ceil(dmg * 0.2);
+    dmg = Math.ceil(dmg * (Inv.equip.shield ? 0.2 : 0.5));
     spark(player.pos.clone().setY(1.1).addScaledVector(toSrc, 0.6), 0xd0e0ff, 1.4);
     player.knock.addScaledVector(toSrc, -3);
   } else {
