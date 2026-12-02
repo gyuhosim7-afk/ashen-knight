@@ -332,6 +332,7 @@ let gearStats = Inv.stats;
 let heroXp = Inv.experience || 0;
 let heroLevel = resolveExperience(heroXp).level;
 let autoUpdater = null;
+let checkpointReloadSafe = false;
 player.level = heroLevel; player.experience = heroXp;
 function applyProgressionStats({ healHp = 0, refillMp = 0 } = {}) {
   const bonus = levelUpBonuses(1, heroLevel);
@@ -932,6 +933,10 @@ function saveEnteredRoom() {
   roomCheckpointIndex = roomIndex;
   Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex };
   Inv.save(); message(`체크포인트 저장 · ${floor}층 ${roomIndex + 1}번 방`, 1.5);
+  if (autoUpdater?.pending) {
+    checkpointReloadSafe = true;
+    try { autoUpdater.tryApply(); } finally { checkpointReloadSafe = false; }
+  }
 }
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); updateSkillHud(); }
 function updateSkillHud() {
@@ -1081,9 +1086,9 @@ renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더�
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
 autoUpdater = startAutoUpdate({
-  safeToReload: () => player.hp <= 0,
+  safeToReload: () => player.hp <= 0 || checkpointReloadSafe,
   beforeReload: () => { Inv.experience = heroXp; Inv.save(); Save.flush(); },
-  onAvailable: version => message(`업데이트 ${version} 준비됨 · 이번 도전이 끝나면 자동 적용돼요`, 6),
+  onAvailable: version => message(`업데이트 ${version} 준비됨 · 다음 체크포인트 또는 사망 시 적용돼요`, 6),
   onApplying: () => message('새 버전을 적용하고 있어요…', 1.5),
 });
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
