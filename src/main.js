@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { Knight, KNIGHT_HEIGHT } from './knight.js';
+import { Knight, KNIGHT_HEIGHT, mountSword } from './knight.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
@@ -54,10 +54,14 @@ function glowSprite(tex, size, color = 0xffffff) {
 
 // ---------- 모델 불러오기 ----------
 const ENEMY_TYPES = {
-  rotwalker: { file: 'rig_undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.6 },
-  legion: { file: 'rig_undead_ossuary-legionary.glb', name: '해골 군단병', h: 1.95, hp: 70, dmg: 13, speed: 2.3, range: 2.0, r: 0.5, cd: 1.7, wind: 0.55 },
+  rotwalker: { weapon: 'weapon_dark-blade-02.glb', file: 'rig_undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.6 },
+  legion: { weapon: 'weapon_dark-blade-03.glb', file: 'rig_undead_ossuary-legionary.glb', name: '해골 군단병', h: 1.95, hp: 70, dmg: 13, speed: 2.3, range: 2.0, r: 0.5, cd: 1.7, wind: 0.55 },
   wolf: { file: 'rig_cryptids_gloamwolf.glb', name: '황혼 늑대', h: 1.6, hp: 30, dmg: 7, speed: 4.4, range: 1.6, r: 0.45, cd: 1.1, wind: 0.4 },
-  imp: { file: 'rig_inferno_ash-imp.glb', name: '재 임프', h: 1.2, hp: 26, dmg: 10, speed: 2.8, range: 9, r: 0.4, cd: 2.4, wind: 0.6, ranged: true },
+  apostate: { weapon: 'weapon_sigil-sword-08.glb', file: 'rig_fallen_the-apostate.glb', name: '타락 천사', h: 2.05, hp: 95, dmg: 15, speed: 2.7, range: 2.3, r: 0.5, cd: 1.5, wind: 0.5 },
+  abyssal: { weapon: 'weapon_relic-battle-axe-02.glb', file: 'rig_inferno_horned-abyssal.glb', name: '뿔 악마', h: 2.3, hp: 130, dmg: 20, speed: 2.2, range: 2.5, r: 0.6, cd: 2.0, wind: 0.8, hitT: 0.8 },
+  guardian: { weapon: 'weapon_runic-war-hammer-01.glb', file: 'rig_inferno_the-depth-guardian.glb', name: '심연 수호자', h: 2.5, hp: 160, dmg: 24, speed: 1.9, range: 2.6, r: 0.65, cd: 2.3, wind: 0.85, hitT: 0.8 },
+  imp: { file: 'rig_inferno_ash-imp.glb', name: '재 임프', h: 1.2, hp: 26, dmg: 10, speed: 2.8, range: 9, r: 0.4, cd: 2.4, wind: 0.6, ranged: true, hitT: 0.8 },
+  necro: { file: 'rig_undead_necromancer.glb', name: '네크로맨서', h: 1.9, hp: 55, dmg: 13, speed: 2.0, range: 10, r: 0.45, cd: 2.6, wind: 0.75, ranged: true, hitT: 0.8, bolt: 0xa070ff },
 };
 const PROPS = [
   ['prop_ones-before_mountain-of-bones.glb', 1.6], ['prop_ones-before_shattered-knight.glb', 1.0],
@@ -65,7 +69,8 @@ const PROPS = [
   ['prop_summoners_skullbound-obelisk.glb', 1.0], ['prop_cryptids_eyebound-totem.glb', 1.0],
 ];
 const HERO = 'hero_knight.glb';
-const FILES = [HERO, 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
+const WEAPONS = [...new Set(Object.values(ENEMY_TYPES).map(t => t.weapon).filter(Boolean))];
+const FILES = [HERO, ...WEAPONS, 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
   'prop_summoners_crimson-runed-circle.glb', ...Object.values(ENEMY_TYPES).map(t => t.file), ...PROPS.map(p => p[0])];
 
 const manager = new THREE.LoadingManager();
@@ -226,6 +231,7 @@ class Enemy {
       this.mixer = new THREE.AnimationMixer(m); this.actions = {};
       for (const c of A[T.file]) this.actions[c.name] = this.mixer.clipAction(c);
       this.cur = null; this.curName = '';
+      if (T.weapon) mountSword(m, M[T.weapon], 0.95 * Math.min(1.2, T.h / 1.8));
     }
     this.mats = [];
     m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); this.mats.push(o.material); } });
@@ -262,13 +268,13 @@ class Enemy {
   update(dt) {
     const T = this.T, p = this.pos; this.t += dt;
     if (this.state === 'dead') {
-      if (this.rigged) { this.mixer.update(dt); if (this.t > 2.0) this.body.position.y = -(this.t - 2.0) * 0.8; }
+      if (this.rigged) { this.mixer.update(dt); if (this.t > 2.7) this.body.position.y = -(this.t - 2.7) * 0.8; }
       else {
         const k = Math.min(1, this.t / 0.45);
         this.body.rotation.x = -k * Math.PI / 2 * 0.95; this.body.position.y = k * 0.2;
         if (this.t > 1.2) this.body.position.y = -(this.t - 1.2) * 1.2;
       }
-      if (this.t > (this.rigged ? 3.2 : 2.4)) { scene.remove(this.root); return false; }
+      if (this.t > (this.rigged ? 3.9 : 2.4)) { scene.remove(this.root); return false; }
       this.setFlash(0, 0, 0); return true;
     }
     // 밀려남
@@ -303,7 +309,7 @@ class Enemy {
         moving = true;
         moveCircle(grid, p, to.x * T.speed * want * dt, to.z * T.speed * want * dt, T.r);
       }
-      if (this.cd <= 0 && dist < T.range) { this.state = 'windup'; this.t = 0; this.play('slash', { fade: 0.1, ts: 0.58 / T.wind, once: true }); }
+      if (this.cd <= 0 && dist < T.range) { this.state = 'windup'; this.t = 0; this.play('slash', { fade: 0.1, ts: (T.hitT || 0.58) / T.wind, once: true }); }
     }
     // 서로 밀어내기
     for (const o of enemies) {
@@ -337,7 +343,7 @@ class Enemy {
 }
 
 function shootFire(e) {
-  const s = glowSprite(fireTex, 0.9); const start = e.pos.clone().setY(1.0);
+  const s = glowSprite(fireTex, 0.9, e.T.bolt || 0xffffff); const start = e.pos.clone().setY(1.0);
   s.position.copy(start); scene.add(s);
   const dir = player.pos.clone().setY(1.0).sub(start).normalize();
   projectiles.push({ s, dir, t: 0, dmg: e.dmg, from: e });
@@ -554,7 +560,7 @@ function buildFloor(n) {
   const pg = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: portalTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   pg.position.copy(ep).setY(0.15); level.add(pg); portal.glow = pg; portal.center = ep;
   // 몹
-  const pool = n === 1 ? ['rotwalker', 'rotwalker', 'legion', 'wolf', 'imp'] : ['rotwalker', 'legion', 'legion', 'wolf', 'wolf', 'imp', 'imp'];
+  const pool = n === 1 ? ['rotwalker', 'rotwalker', 'legion', 'legion', 'wolf', 'imp', 'apostate', 'abyssal', 'guardian', 'necro'] : ['rotwalker', 'legion', 'legion', 'wolf', 'wolf', 'imp', 'imp', 'apostate', 'apostate', 'abyssal', 'guardian', 'necro', 'necro'];
   for (let ri = 1; ri < rooms.length; ri++) {
     const rm = rooms[ri], cnt = 2 + Math.floor(r() * (2 + Math.min(3, n)));
     for (let k = 0; k < cnt; k++) {

@@ -80,3 +80,17 @@ export class Knight {
     for (const m of this.mats) m.emissive.setRGB(color.r * k, color.g * k, color.b * k);
   }
 }
+
+// 뼈대 몹의 오른손에 칼을 붙인다. 방향은 T자 자세 기준(엄지 쪽=앞이 칼날 방향). worldScale은 칼의 실제 크기 배율.
+export function mountSword(model, swordScene, worldScale = 0.95) {
+  model.updateMatrixWorld(true);
+  const hand = model.getObjectByName('mixamorigRightHand'); if (!hand) return null;
+  const inv = hand.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const holder = new THREE.Group();
+  holder.position.set(0, 0.06, 0);
+  holder.quaternion.setFromUnitVectors(V3(0, 1, 0), V3(0, 0, 1).applyQuaternion(inv));
+  const sword = swordScene.clone(); sword.position.y = -0.2; holder.add(sword);
+  holder.scale.setScalar(worldScale / model.scale.x);
+  hand.add(holder);
+  return holder;
+}

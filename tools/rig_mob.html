@@ -11,6 +11,8 @@ const gl = new GLTFLoader(); gl.setMeshoptDecoder(MeshoptDecoder);
 const hero = await gl.loadAsync('/repo_root/assets/models/hero_knight.glb');
 const mobG = await gl.loadAsync('/repo_root/assets/models/' + P.get('mob'));
 const KEEP = (P.get('clips') || 'idle,walk,run,slash,attack_3,impact_2,death').split(',');
+const lib = P.get('lib') ? await gl.loadAsync(P.get('lib')) : null;
+const MAP = P.get('map') ? Object.fromEntries(P.get('map').split(',').map(x => x.split(':'))) : null;
 
 // ---- 기사 뼈대 복제 ----
 const rig = SU.clone(hero.scene);
@@ -94,8 +96,9 @@ const skel = new THREE.Skeleton(bones); skel.calculateInverses(); sm.bind(skel, 
 
 // ---- 동작: 엉덩이 높이 비율 맞추기 ----
 const ratio = W1.mixamorigHips.y / W0.mixamorigHips.y;
-const clips = hero.animations.filter(c => KEEP.includes(c.name)).map(c => {
-  const n = c.clone();
+const src = MAP ? Object.entries(MAP).map(([out, from]) => { const c = (lib && lib.animations.find(a => a.name === from)) || hero.animations.find(a => a.name === from); if (!c) return null; const n = c.clone(); n.name = out; return n; }).filter(Boolean)
+  : hero.animations.filter(c => KEEP.includes(c.name)).map(c => c.clone());
+const clips = src.map(n => {
   for (const t of n.tracks) if (t.name === 'mixamorigHips.position') { const v = t.values; for (let i = 0; i < v.length; i += 3) { v[i] = W1.mixamorigHips.x; v[i + 1] *= ratio; v[i + 2] = W1.mixamorigHips.z; } }
   return n;
 });

@@ -110,3 +110,11 @@
 - 만든 것: `rig_undead_rotwalker`, `rig_undead_ossuary-legionary`, `rig_cryptids_gloamwolf`, `rig_inferno_ash-imp` (각 1~1.4MB, 키 1.8m). 게임의 `Enemy`가 이 동작을 써요. 공격은 `slash`를 쓰고 타격 순간(동작 0.58초)을 `wind` 시간에 맞춰요.
 - 망토·날개가 큰 몹(천사, 뱀파이어, 네크로맨서 등)은 자동 가중치가 어색할 수 있어요. 그때만 Mixamo로 하고, 올릴 파일은 이렇게 만들어요: 용접한 glb를 OBJ+MTL+jpg로 바꿔 zip(키 1.8m).
 - 사람 모양이 아닌 몹(늑대형, 두꺼비, 폭탄, 박쥐, 까마귀, 해파리, 나방, 가오리, 풍뎅이, 스마우그)은 코드로 흔들어요.
+
+### 몹 동작 묶음 (Mixamo, 기사로 받음)
+- 칼·방패: `assets/models/hero_knight.glb`의 동작 그대로.
+- 도끼·망치: `tools/anim_libs/axe_lib.glb` (Pro Melee Axe Pack에서 11개: `axe_idle, axe_walk_forward, axe_run_forward, axe_melee_attack_downward(타격 0.8초), axe_melee_attack_horizontal(1.0초), axe_melee_attack_backhand, axe_melee_attack_360_high, axe_melee_combo_attack_ver_1, axe_react_large_gut, axe_taunt_battlecry, axe_block_idle`). 이 팩엔 죽기가 없어서 기사 `death`를 씀.
+- 마법: `tools/anim_libs/mag_lib.glb` (Pro Magic Pack에서 9개: `mag_idle, mag_walk_forward, mag_run_forward, mag_1h_magic_attack_01(시전 0.8초), mag_2h_magic_attack_01(1.1초), mag_2h_cast_spell_01, mag_2h_magic_area_attack_01, mag_react_large_from_front, mag_react_death_backward`).
+- `rig_mob.html?mob=파일.glb&lib=묶음.glb&map=idle:axe_idle,slash:axe_melee_attack_downward,...` 처럼 게임 이름(왼쪽)에 묶음 동작(오른쪽)을 연결해요. 게임 몹은 `idle, walk, run, slash(공격), impact_2(맞기), death`를 써요. `ENEMY_TYPES`의 `hitT`는 `slash` 동작의 타격 순간(초).
+- 지금 게임 몹: 썩은 보행자·해골 군단병(검), 타락 천사=배교자(빛나는 검), 뿔 악마(도끼), 심연 수호자(망치), 황혼 늑대(칼 동작, 맨손), 재 임프·네크로맨서(마법탄).
+- 받은 원본 팩 zip(Pro Sword And Shield, Pro Melee Axe, Pro Magic, Stand To Roll)은 저장소에 없어요. 주인에게 있어요.
