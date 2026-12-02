@@ -199,6 +199,21 @@ addEventListener('pointermove', e => {
   if (d > max) { dx *= max / d; dy *= max / d; }
   knob.style.transform = `translate(${dx}px,${dy}px)`; touchMove.set(dx / max, dy / max);
 });
+// 터치: 오른쪽 절반을 손가락으로 끌면 마우스처럼 시점이 돈다(버튼 위는 제외)
+let lookId = null, lookX = 0, lookY = 0;
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || lookId !== null || e.clientX <= innerWidth * 0.55 || Inv.open) return;
+  lookId = e.pointerId; lookX = e.clientX; lookY = e.clientY;
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== lookId) return;
+  const k = 0.0042;   // 손가락은 마우스보다 크게 돌게
+  cam.yaw -= (e.clientX - lookX) * k;
+  cam.pitch = THREE.MathUtils.clamp(cam.pitch + (e.clientY - lookY) * k, 0.12, 1.05);
+  lookX = e.clientX; lookY = e.clientY;
+});
+const endLook = e => { if (e.pointerId === lookId) lookId = null; };
+addEventListener('pointerup', endLook); addEventListener('pointercancel', endLook);
 const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; touchMove.set(0, 0); stick.classList.remove('on'); };
 addEventListener('pointerup', endStick); addEventListener('pointercancel', endStick);
 const touchBtn = { attack: false, block: false };
@@ -781,7 +796,6 @@ function frame(now) {
   const near = braziers.slice().sort((a, b) => a.d - b.d);
   lightPool.forEach((l, i) => { const b = near[i]; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
   // 카메라: 캐릭터 뒤에서 어깨 너머로 본다
-  if (isTouch) { const t = player.face + Math.PI; let d = t - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (input.move.lengthSq() > 0.02) cam.yaw += d * Math.min(1, dt * 1.6); }
   camTarget.lerp(player.pos, Math.min(1, dt * 12));
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const dist = cam.dist * (camera.aspect < 1 ? 1.3 : 1);
