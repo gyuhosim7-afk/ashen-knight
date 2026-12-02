@@ -8,7 +8,7 @@
 
 ## 만들 게임
 - **디아블로식 기사 게임**이에요. 위에서 비스듬히 내려다보는 시점이고, 칼로 베면서 던전 층을 내려가요. 장비를 줍는 재미가 있어요.
-- 웹 게임으로 만들어요(Three.js). GitHub Pages로 배포하고, 모바일 조작이 필수예요.
+- 웹 게임으로 만들어요(Three.js). GitHub Pages로 배포해요. **노트북(키보드·마우스) 중심**이고, 모바일 터치는 있으면 좋지만 필수가 아니에요(주인이 정함).
 - 자매 게임은 `gyuhosim7-afk/arcane-tower`(폴더 `arcane3d/`)예요. 그 게임은 그대로 두고, 이 저장소에서 따로 만들어요.
 - 아케인 타워의 코드를 참고하거나 가져다 쓸 수 있어요. 무엇을 가져올지는 주인도 아직 정하지 않았어요. 주인은 "비슷하게 할 것 같다"고 했어요.
   - `arcane3d/src/models.js`: glb 불러오기, 동작 재생, 어두운 셰이더
@@ -122,3 +122,6 @@
 - `rig_mob.html`의 `lib`는 쉼표로 여러 개를 줄 수 있어요(예: `lib=zom_lib.glb,mag_lib.glb`).
 - 지금 배정: 썩은 보행자=좀비, 황혼 늑대=괴물, 재 임프·네크로맨서=마법, 뿔 악마·심연 수호자=도끼, 해골 군단병·타락 천사=칼.
 - 받은 원본 팩 zip(Pro Sword And Shield, Pro Melee Axe, Pro Magic, Scary Zombie, Creature, Stand To Roll)은 저장소에 없어요. 주인에게 있어요.
+
+## 공개 주소
+- https://gyuhosim7-afk.github.io/ashen-knight/ (GitHub Pages, `main` 브랜치 루트에서 배포. 주인이 켰고 열리는 것을 확인함)
