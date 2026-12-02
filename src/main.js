@@ -190,8 +190,13 @@ addEventListener('mouseup', e => { if (e.button === 0) input.mouseHeld = false; 
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 // iPad/iPhone 사파리: 핀치·더블탭 확대 막기(확대되면 체력구와 버튼이 화면 밖으로 밀린다)
-for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
-document.addEventListener('touchmove', e => { if (!e.target.closest?.('#inv, #settings')) e.preventDefault(); }, { passive: false });
+// 이미 확대된 상태면(브라우저가 사이트별로 기억함) 두 손가락으로 줄일 수 있게 막지 않고, 안내를 띄운다
+const zoomed = () => (window.visualViewport?.scale || 1) > 1.02;
+const zoomBanner = document.createElement('div'); zoomBanner.id = 'zoomBanner'; zoomBanner.className = 'hidden';
+zoomBanner.textContent = '화면이 확대돼 있어요. 두 손가락을 모아서 줄여 주세요'; document.body.appendChild(zoomBanner);
+window.visualViewport?.addEventListener('resize', () => zoomBanner.classList.toggle('hidden', !zoomed()));
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => { if (!zoomed()) e.preventDefault(); });
+document.addEventListener('touchmove', e => { if (!zoomed() && !e.target.closest?.('#inv, #settings')) e.preventDefault(); }, { passive: false });
 let lastTouchEnd = 0;
 document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 350 && !e.target.closest?.('#inv, #settings')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
 document.addEventListener('dblclick', e => e.preventDefault());
@@ -564,7 +569,15 @@ function aimDirection() {
     const to = e.pos.clone().sub(player.pos).setY(0); const d = to.length(); if (d > 5.5 || d < 0.01) continue;
     const c = f.dot(to.normalize()); if (c > bs) { bs = c; best = to; }
   }
-  return best || f;
+  if (best) return best;
+  // 시야 앞쪽에 몹이 없으면 가장 가까운 몹 쪽으로(뒤에서 맞고 있어도 돌아서 벤다). 터치는 조금 더 멀리까지.
+  let nd = isTouch ? 4.5 : 3.2, near = null;
+  for (const e of enemies) {
+    if (e.state === 'dead') continue;
+    const to = e.pos.clone().sub(player.pos).setY(0), d = to.length();
+    if (d < nd && d > 0.01) { nd = d; near = to; }
+  }
+  return near || f;
 }
 function startAttack(idx) {
   const a = ATTACKS[idx]; sfx.swing(a.heavy);

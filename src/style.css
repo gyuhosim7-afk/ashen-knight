@@ -137,3 +137,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 :focus-visible { outline: 2px solid #f0d28a; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 #perf { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 6px 10px; font: 14px/1.4 monospace; color: #9fff9f; background: #000b; border: 1px solid #2a5a2a; z-index: 60; pointer-events: none; }
+#zoomBanner { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 70; padding: 10px 18px; font-size: 18px; color: #fff; background: #8a2a1ccc; border: 1px solid #f0d28a; border-radius: 6px; pointer-events: none; }
