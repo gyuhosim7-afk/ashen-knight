@@ -807,7 +807,7 @@ function playerDie() {
   player.state = 'dead'; knight.body.rotation.set(0, 0, 0); knight.body.position.y = KNIGHT_HEIGHT / 2; knight.play('death', { fade: 0.1, ts: 1, once: true });
   setTimeout(() => {
     $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden');
-    if (autoUpdater) void autoUpdater.check().then(() => autoUpdater.tryApply());
+    
   }, 1800);
 }
 $('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); buildFloor(Inv.checkpoint?.floor || 1); });
@@ -933,12 +933,7 @@ function saveEnteredRoom() {
   roomCheckpointIndex = roomIndex;
   Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex };
   Inv.save(); message(`체크포인트 저장 · ${floor}층 ${roomIndex + 1}번 방`, 1.5);
-  if (autoUpdater) {
-    checkpointReloadSafe = true;
-    void autoUpdater.check()
-      .then(() => autoUpdater.tryApply())
-      .finally(() => { checkpointReloadSafe = false; });
-  }
+
 }
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); updateSkillHud(); }
 function updateSkillHud() {
@@ -1088,10 +1083,28 @@ renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더�
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
 autoUpdater = startAutoUpdate({
-  safeToReload: () => player.hp <= 0 || checkpointReloadSafe,
+  safeToReload: () => checkpointReloadSafe,
   beforeReload: () => { Inv.experience = heroXp; Inv.save(); Save.flush(); },
-  onAvailable: version => message(`업데이트 ${version} 준비됨 · 다음 체크포인트 또는 사망 시 적용돼요`, 6),
+  onAvailable: version => message(`업데이트 ${version} 준비됨 · 마을에 들어가면 적용돼요`, 6),
   onApplying: () => message('새 버전을 적용하고 있어요…', 1.5),
+});
+const townLaunch = $('townLaunch');
+if (townLaunch) townLaunch.addEventListener('click', event => {
+  event.preventDefault();
+  Inv.experience = heroXp; Inv.save(); Save.flush();
+  checkpointReloadSafe = true;
+  autoUpdater.check().then(() => {
+    if (autoUpdater.pending) {
+      autoUpdater.setReloadTarget(townLaunch.href);
+      autoUpdater.tryApply();
+    } else {
+      checkpointReloadSafe = false;
+      window.location.href = townLaunch.href;
+    }
+  }).catch(() => {
+    checkpointReloadSafe = false;
+    window.location.href = townLaunch.href;
+  });
 });
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
