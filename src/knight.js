@@ -40,8 +40,7 @@ export class Knight {
     this.swordHolder = new THREE.Group();
     this.swordHolder.position.set(0, 0.06, 0);
     this.swordHolder.quaternion.setFromUnitVectors(V3(0, 1, 0), bladeLocal);
-    const sword = swordScene.clone(); sword.position.y = -0.2; sword.scale.setScalar(0.95);
-    this.swordHolder.add(sword);
+    this.setWeapon(swordScene);
     hand.add(this.swordHolder);
     this.swordTip = new THREE.Object3D(); this.swordTip.position.y = 0.95; this.swordHolder.add(this.swordTip);
     this.swordBase = new THREE.Object3D(); this.swordBase.position.y = 0.55; this.swordHolder.add(this.swordBase);
@@ -54,10 +53,25 @@ export class Knight {
     this.shieldHolder = new THREE.Group();
     this.shieldHolder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(bx, axis, face));
     this.shieldHolder.position.copy(face).multiplyScalar(0.07).add(V3(0, 0.1, 0));
-    const shield = shieldScene.clone();
-    shield.position.set(0, -0.5, 0.24); this.shieldHolder.add(shield);
     this.shieldHolder.scale.setScalar(0.6);
     fore.add(this.shieldHolder);
+    this.setShield(shieldScene);
+  }
+
+  // 손잡이(아래에서 20% 높이)가 손 한가운데 오도록 놓는다
+  setWeapon(scene) {
+    if (this.swordNode) this.swordHolder.remove(this.swordNode);
+    const n = scene.clone(); const b = new THREE.Box3().setFromObject(n); const h = b.max.y - b.min.y;
+    n.scale.setScalar(0.95); n.position.y = -(b.min.y + 0.2 * h) * 0.95;
+    this.swordHolder.add(n); this.swordNode = n;
+  }
+  // 방패: 뒷면 가운데가 팔 중심에 오도록. null이면 방패를 뺀다
+  setShield(scene) {
+    if (this.shieldNode) this.shieldHolder.remove(this.shieldNode); this.shieldNode = null;
+    this.shieldHolder.visible = !!scene; if (!scene) return;
+    const n = scene.clone(); const b = new THREE.Box3().setFromObject(n); const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+    const k = 1 / Math.max(sz.x, sz.y); n.scale.setScalar(k); n.position.set(-c.x * k, -c.y * k, -b.min.z * k);
+    this.shieldHolder.add(n); this.shieldNode = n;
   }
 
   play(name, { fade = 0.15, ts = 1, once = false, from = 0 } = {}) {

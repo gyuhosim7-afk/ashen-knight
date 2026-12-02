@@ -4,6 +4,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Knight, KNIGHT_HEIGHT, mountSword } from './knight.js';
+import { Inv } from './items/inventory.js';
+import { Loot } from './items/loot.js';
+import { baseOf } from './data/items.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
@@ -71,13 +74,15 @@ const PROPS = [
 const HERO = 'hero_knight.glb';
 const WEAPONS = [...new Set(Object.values(ENEMY_TYPES).map(t => t.weapon).filter(Boolean))];
 const ENV = ['brazier', 'stone-column', 'sarcophagus', 'wine_barrel_01', 'wooden_crate_01', 'wooden_crate_02', 'wooden_bucket_01', 'rock_moss_set_01', 'tree_stump_01', 'dead_tree_trunk'].map(k => `env_${k}.glb`);
-const FILES = [HERO, ...WEAPONS, ...ENV, 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
+const FILES = [HERO, ...WEAPONS, ...ENV, 
   'prop_summoners_crimson-runed-circle.glb', ...Object.values(ENEMY_TYPES).map(t => t.file), ...PROPS.map(p => p[0])];
 
 const manager = new THREE.LoadingManager();
 manager.onProgress = (_u, done, total) => { $('loadText').textContent = `불러오는 중… ${Math.round(done / total * 100)}%`; };
 const loader = new GLTFLoader(manager); loader.setMeshoptDecoder(MeshoptDecoder);
 const M = {}, A = {};
+const _loading = {};
+const getModel = f => M[f] ? Promise.resolve(M[f]) : (_loading[f] ||= loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; A[f] = g.animations; return M[f]; }));
 await Promise.all(FILES.map(f => loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; A[f] = g.animations; })));
 for (const f of FILES) M[f].traverse(o => { if (o.isMesh) { o.castShadow = false; } });
 
@@ -114,7 +119,7 @@ function blood(pos) {
   }
 }
 let msgTimer = 0;
-function message(text, sec = 2) { $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
+function message(text, sec = 2, color = '') { $('msg').textContent = text; $('msg').style.color = color || ''; $('msg').style.opacity = 1; msgTimer = sec; }
 let shake = 0, hitStop = 0;
 
 // 칼 궤적
@@ -148,15 +153,20 @@ const keys = new Set();
 const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, block: false, roll: false, mouse: null, mouseT: -9 };
 addEventListener('keydown', e => {
   keys.add(e.code);
-  if (e.code === 'KeyJ') input.attackPressed = true;
+  if (e.code === 'KeyJ' && !Inv.open) input.attackPressed = true;
   if (e.code === 'KeyE') input.skill = true;
+  if (e.code === 'KeyI') { Inv.toggle(); }
+  if (e.code === 'KeyF' && !Inv.open) Loot.interact();
+  if (e.code === 'Escape' && Inv.open) Inv.toggle(false);
+  if (e.key === 'Alt') { input.alt = true; e.preventDefault(); }
   if (e.code === 'Space' || e.code === 'KeyL') { input.roll = true; e.preventDefault(); }
 });
-addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('keyup', e => { keys.delete(e.code); if (e.key === 'Alt') input.alt = false; });
 const mouseNdc = new THREE.Vector2();
 const cam = { yaw: 0, pitch: 0.4, dist: 6.4, shoulder: 0.7, height: 1.55, sens: 0.0026 };
 const locked = () => document.pointerLockElement === canvas;
 canvas.addEventListener('mousedown', e => {
+  if (Inv.open) return;
   if (!isTouch && !locked()) { canvas.requestPointerLock?.(); return; }   // 첫 클릭은 시점 잠금
   if (e.button === 0) { input.attackPressed = true; input.mouseHeld = true; }
   if (e.button === 2) input.mouseBlock = true;
@@ -198,6 +208,8 @@ bindBtn('bAttack', () => { touchBtn.attack = true; input.attackPressed = true; }
 bindBtn('bBlock', () => { touchBtn.block = true; }, () => { touchBtn.block = false; });
 bindBtn('bRoll', () => { input.roll = true; });
 bindBtn('bSkill', () => { input.skill = true; });
+bindBtn('bPick', () => { Loot.interact(); });
+bindBtn('bBag', () => { Inv.toggle(); });
 
 function readInput() {
   const m = input.move.set(0, 0);
@@ -207,8 +219,8 @@ function readInput() {
   if (keys.has('KeyD') || keys.has('ArrowRight')) m.x += 1;
   if (m.lengthSq() > 1) m.normalize();
   if (touchMove.lengthSq() > 0.02) m.copy(touchMove);
-  input.attack = keys.has('KeyJ') || input.mouseHeld || touchBtn.attack;
-  input.block = keys.has('KeyK') || input.mouseBlock || touchBtn.block;
+  input.attack = !Inv.open && (keys.has('KeyJ') || input.mouseHeld || touchBtn.attack);
+  input.block = !Inv.open && (keys.has('KeyK') || input.mouseBlock || touchBtn.block);
 }
 
 // ---------- 플레이어 ----------
@@ -218,7 +230,14 @@ const ATTACKS = [
   { clip: 'slash_3',  ts: 1.6,  hit: 0.80, swing: [0.55, 0.98], chain: 1.05, end: 1.35, dmg: 17, reach: 2.7, cos: 0.2,  lunge: 0.8 },
   { clip: 'attack_3', ts: 1.35, hit: 0.77, swing: [0.55, 0.98], chain: 99,   end: 1.5,  dmg: 30, reach: 3.0, cos: 0.45, lunge: 1.5, heavy: true },
 ];
-const knight = new Knight({ scene: M[HERO], animations: A[HERO] }, M['weapon_sigil-sword-06.glb'], M['armor_runic-shield-01.glb']);
+// 층 상태(여러 곳에서 쓰므로 위에서 먼저 선언)
+let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
+Inv.init({ say: t => message(t, 1.6), onChange: st => applyEquip(st), onDrop: it => { const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face)); Loot.dropItem(player.pos.clone().addScaledVector(f, 1.4), it, 0.6); },
+  onToggle: open => { if (open) { input.mouseHeld = false; input.mouseBlock = false; } } });
+const _wb = baseOf(Inv.equip.weapon || { baseId: 'blade1' }), _sb = Inv.equip.shield ? baseOf(Inv.equip.shield) : null;
+const [_ws, _ss] = await Promise.all([getModel(_wb.model), _sb ? getModel(_sb.model) : getModel('armor_runic-shield-01.glb')]);
+const knight = new Knight({ scene: M[HERO], animations: A[HERO] }, _ws, _ss);
+if (!_sb) knight.setShield(null);
 knight.play('idle');
 knight.root.add(blob(1.3));
 scene.add(knight.root);
@@ -227,6 +246,15 @@ const player = {
   pos: knight.root.position, face: 0, hp: 100, maxHp: 100, state: 'move', t: 0, combo: 0, queued: false,
   rollDir: new THREE.Vector2(), blockT: 0, hurtT: 0, mp: 100, maxMp: 100, walkPhase: 0, hitSet: new Set(), knock: new THREE.Vector3(), r: 0.42,
 };
+
+let stats = Inv.stats;
+function applyEquip(st) {
+  stats = st; player.maxHp = st.hp; player.hp = Math.min(player.hp, player.maxHp); updateHud();
+  const w = Inv.equip.weapon, sh = Inv.equip.shield;
+  if (w) getModel(baseOf(w).model).then(m => knight.setWeapon(m));
+  if (sh) getModel(baseOf(sh).model).then(m => knight.setShield(m)); else knight.setShield(null);
+}
+applyEquip(Inv.stats); player.hp = player.maxHp;
 
 // ---------- 몹 ----------
 let enemies = [], projectiles = [], pickups = [];
@@ -275,7 +303,8 @@ class Enemy {
   }
   die() {
     this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
-    if (Math.random() < 0.3) spawnPickup(this.pos.clone());
+    if (Math.random() < 0.22) spawnPickup(this.pos.clone());
+    Loot.dropFrom(this);
     if (!portalOpen && floorKills >= Math.ceil(floorEnemyCount * 0.6)) { portalOpen = true; message('붉은 문이 열렸다'); }
   }
   setFlash(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
@@ -407,6 +436,7 @@ function hitPlayer(dmg, src, at) {
     player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); shake = 0.25;
     if (player.state === 'move') { player.state = 'hurt'; player.t = 0; knight.play('impact_2', { fade: 0.06, ts: 1.7, once: true }); }
   }
+  dmg = Math.max(1, Math.round(dmg * 40 / (stats.def + 40)));
   player.hp = Math.max(0, player.hp - dmg);
   floatText(player.pos, '-' + dmg, 'hurt'); updateHud();
   if (player.hp <= 0) playerDie();
@@ -421,8 +451,9 @@ function playerAttackHit(atk) {
     if (d > atk.reach + e.T.r) continue;
     if (d > 0.6 && f.dot(to.normalize()) < atk.cos) continue;
     player.hitSet.add(e); any = true;
-    const crit = Math.random() < 0.15;
-    const dmg = Math.round(atk.dmg * (0.85 + Math.random() * 0.3) * (crit ? 1.8 : 1));
+    const crit = Math.random() * 100 < stats.crit;
+    const dmg = Math.max(1, Math.round(atk.dmg * (stats.attack / 10) * (0.85 + Math.random() * 0.3) * (crit ? 1 + stats.critdmg / 100 : 1)));
+    if (stats.leech) { player.hp = Math.min(player.maxHp, player.hp + dmg * stats.leech / 100); updateHud(); }
     e.hurt(dmg, player.pos, atk.heavy);
     floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
     spark(e.pos.clone().setY(e.T.h * 0.6), 0xc83010, 1.0); blood(e.pos.clone().setY(e.T.h * 0.6));
@@ -462,7 +493,8 @@ function startAttack(idx) {
   const a = ATTACKS[idx];
   player.state = 'attack'; player.t = 0; player.combo = idx; player.queued = false; player.didHit = false; player.hitSet.clear();
   const d = aimDirection(); if (d) faceToward(d.x, d.z);
-  knight.play(a.clip, { fade: idx ? 0.1 : 0.12, ts: a.ts, once: true });
+  player.atkTs = a.ts * stats.spd * (1 + stats.atkspd / 100);
+  knight.play(a.clip, { fade: idx ? 0.1 : 0.12, ts: player.atkTs, once: true });
 }
 
 function updatePlayer(dt) {
@@ -508,7 +540,7 @@ function updatePlayer(dt) {
     if (input.attack && ct > atk.hit - 0.1) p.queued = true;
     // 칼을 휘두르는 동안 앞으로 내딛기
     if (ct > atk.swing[0] && ct < atk.swing[1]) {
-      const v = atk.lunge * atk.ts / (atk.swing[1] - atk.swing[0]);
+      const v = atk.lunge * p.atkTs / (atk.swing[1] - atk.swing[0]);
       moveCircle(grid, p.pos, Math.sin(p.face) * v * dt, Math.cos(p.face) * v * dt, p.r);
       trailPts.push({ a: knight.swordBase.getWorldPosition(new THREE.Vector3()), b: knight.swordTip.getWorldPosition(new THREE.Vector3()), age: 0 });
     }
@@ -526,7 +558,7 @@ function updatePlayer(dt) {
       if (input.attackPressed || (input.attack && p.state !== 'block')) startAttack(0);
       else if (wantMove) {
         const moveDir = camDir(input.move);
-        speed = (p.state === 'block' ? 2.2 : 5.2) * Math.min(1, input.move.length() * 1.3);
+        speed = (p.state === 'block' ? 2.2 : 5.2) * (1 + stats.move / 100) * Math.min(1, input.move.length() * 1.3);
         moveCircle(grid, p.pos, moveDir.x * speed * dt, moveDir.z * speed * dt, p.r);
         if (p.state !== 'block') {
           let d = Math.atan2(moveDir.x, moveDir.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -551,19 +583,19 @@ function updatePlayer(dt) {
 const state_is_move = p => p.state === 'move';
 
 function playerDie() {
+  { const lost = Math.floor(Inv.gold * 0.1); if (lost > 0) { Inv.gold -= lost; Inv.save(); Inv.renderGold(); message(`금화 ${lost}을 잃었다`, 2.5); } }
   player.state = 'dead'; knight.body.rotation.set(0, 0, 0); knight.body.position.y = KNIGHT_HEIGHT / 2; knight.play('death', { fade: 0.1, ts: 1, once: true });
   setTimeout(() => { $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden'); }, 1800);
 }
 $('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); buildFloor(1); });
 
 // ---------- 층 만들기 ----------
-let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
 function clearFloor() {
   if (level) { scene.remove(level); }
   for (const e of enemies) { scene.remove(e.root); e.bar.remove(); }
   for (const pr of projectiles) scene.remove(pr.s);
   for (const pk of pickups) scene.remove(pk.s);
-  enemies = []; projectiles = []; pickups = []; braziers = []; colliders.length = 0;
+  enemies = []; projectiles = []; pickups = []; braziers = []; colliders.length = 0; Loot.clear();
 }
 function placeProp(file, pos, rot, target, scale = 1, fixed = false) {
   const m = M[file].clone(); m.position.copy(pos); m.rotation.y = rot;
@@ -608,6 +640,13 @@ function buildFloor(n) {
       placed.push({ x: pos.x, z: pos.z, r: rad });
       if (solid) colliders.push({ x: pos.x, z: pos.z, r: Math.max(0.25, Math.min(m.userData.size.x, m.userData.size.z) * 0.42) });
     }
+    if (ri > 0 && r() < 0.45) {
+      for (let t = 0; t < 8; t++) {
+        const pos = toWorld(rm.x + 1 + Math.floor(r() * (rm.w - 2)), rm.y + 1 + Math.floor(r() * (rm.h - 2)));
+        if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3)) continue;
+        placed.push({ x: pos.x, z: pos.z, r: 0.6 }); Loot.addChest(pos, r() * 6.28); break;
+      }
+    }
     const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(0.45, 0, 0.45));
     const bz = placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
     colliders.push({ x: corner.x, z: corner.z, r: 0.35 });
@@ -634,6 +673,7 @@ function buildFloor(n) {
   updateHud(); message(`${n}층 — 잿빛 지하`, 2.2);
 }
 
+function updateGoldHud() { $('goldHud').textContent = `금화 ${Inv.gold.toLocaleString()}`; }
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); }
 function updateHud() {
   $('hpFill').style.height = (player.hp / player.maxHp * 100) + '%';
@@ -652,6 +692,8 @@ function frame(now) {
   updatePlayer(dt); knight.update(dt);
   enemies = enemies.filter(e => e.update(dt));
   updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
+  Loot.update(dt, elapsed, input.alt, camera);
+  { const el = $('pickPrompt'); if (Loot.prompt && !Inv.open) { el.textContent = Loot.prompt; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
   for (let i = fx.length - 1; i >= 0; i--) if (!fx[i].update(dt)) fx.splice(i, 1);
   // 출구
   if (portal) {
@@ -678,6 +720,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+Loot.init({ scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
+Inv.renderGold();
+window.__ak.Inv = Inv; window.__ak.Loot = Loot;
 buildFloor(1);
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');

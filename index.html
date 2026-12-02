@@ -19,10 +19,12 @@
 
 <div id="hud" class="hidden">
   <div id="orbs"><div class="orb hp"><div id="hpFill" class="fill"></div><span id="hpText">100</span></div><div class="orb mp"><div id="mpFill" class="fill"></div><span id="mpText">100</span></div></div>
+  <div id="goldHud">금화 0</div>
   <div id="info"><span id="floorText">1층</span> · 처치 <span id="killText">0</span></div>
   <div id="msg"></div>
 </div>
 <div id="labels"></div>
+<div id="pickPrompt" class="hidden"></div>
 <div id="cross"></div>
 <div id="lockHint" class="hidden">화면을 클릭하면 마우스로 시점이 돌아가요 · ESC로 풀기</div>
 
@@ -32,12 +34,14 @@
   <button id="bSkill" class="btn small">방패<br>치기</button>
   <button id="bBlock" class="btn small">막기</button>
   <button id="bAttack" class="btn big">베기</button>
+  <button id="bPick" class="btn small">줍기</button>
+  <button id="bBag" class="btn small">가방</button>
 </div>
 
 <div id="loading">
   <h1>ASHEN KNIGHT</h1>
   <p id="loadText">불러오는 중… 0%</p>
-  <p class="hint">PC: WASD 이동 · 클릭/J 베기 · 우클릭/K 막기 · Space 구르기 · E 방패치기</p>
+  <p class="hint">PC: WASD 이동 · 클릭/J 베기 · 우클릭/K 막기 · Space 구르기 · E 방패치기 · F 줍기 · I 가방 · Alt 이름표</p>
 </div>
 
 <div id="dead" class="hidden">
