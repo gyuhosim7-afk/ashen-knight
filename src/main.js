@@ -8,6 +8,7 @@ import { Inv } from './items/inventory.js';
 import { Loot } from './items/loot.js';
 import { sfx } from './core/sfx.js';
 import { baseOf } from './data/items.js';
+import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders, cut } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
@@ -273,8 +274,8 @@ let enemies = [], projectiles = [], pickups = [];
 class Enemy {
   constructor(typeKey, pos, level) {
     const T = ENEMY_TYPES[typeKey]; this.T = T; this.key = typeKey;
-    this.hp = this.maxHp = Math.round(T.hp * (1 + 0.25 * (level - 1)));
-    this.dmg = Math.round(T.dmg * (1 + 0.2 * (level - 1)));
+    this.hp = this.maxHp = enemyHp(T, level);
+    this.dmg = enemyDmg(T, level);
     this.root = new THREE.Group(); this.root.position.copy(pos); this.root.rotation.y = Math.random() * 6.28;
     this.body = new THREE.Group(); this.root.add(this.body);
     this.rigged = A[T.file] && A[T.file].length > 0;
@@ -448,7 +449,7 @@ function hitPlayer(dmg, src, at) {
     player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); shake = 0.25;
     if (player.state === 'move') { player.state = 'hurt'; player.t = 0; knight.play('impact_2', { fade: 0.06, ts: 1.7, once: true }); }
   }
-  dmg = Math.max(1, Math.round(dmg * 40 / (stats.def + 40)));
+  dmg = damageTaken(dmg, stats.def);
   player.hp = Math.max(0, player.hp - dmg);
   floatText(player.pos, '-' + dmg, 'hurt'); updateHud();
   if (player.hp <= 0) playerDie();
@@ -463,8 +464,7 @@ function playerAttackHit(atk) {
     if (d > atk.reach + e.T.r) continue;
     if (d > 0.6 && f.dot(to.normalize()) < atk.cos) continue;
     player.hitSet.add(e); any = true;
-    const crit = Math.random() * 100 < stats.crit;
-    const dmg = Math.max(1, Math.round(atk.dmg * (stats.attack / 10) * (0.85 + Math.random() * 0.3) * (crit ? 1 + stats.critdmg / 100 : 1)));
+    const { dmg, crit } = hitDamage(atk.dmg, stats);
     if (stats.leech) { player.hp = Math.min(player.maxHp, player.hp + dmg * stats.leech / 100); updateHud(); }
     e.hurt(dmg, player.pos, atk.heavy);
     floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
