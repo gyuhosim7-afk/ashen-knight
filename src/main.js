@@ -189,6 +189,13 @@ document.addEventListener('pointerlockchange', () => { if (!locked()) { input.mo
 addEventListener('mouseup', e => { if (e.button === 0) input.mouseHeld = false; if (e.button === 2) input.mouseBlock = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
+// iPad/iPhone 사파리: 핀치·더블탭 확대 막기(확대되면 체력구와 버튼이 화면 밖으로 밀린다)
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (!e.target.closest?.('#inv, #settings')) e.preventDefault(); }, { passive: false });
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 350 && !e.target.closest?.('#inv, #settings')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault());
+
 // 터치: 왼쪽 절반 아무데나 누르면 조이스틱
 const stick = $('stick'), knob = $('knob');
 let stickId = null; const stickO = { x: 0, y: 0 }; const touchMove = new THREE.Vector2();
