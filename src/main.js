@@ -7,6 +7,8 @@ import { Knight, KNIGHT_HEIGHT, mountSword } from './knight.js';
 import { Inv } from './items/inventory.js';
 import { Loot } from './items/loot.js';
 import { sfx } from './core/sfx.js';
+import { makeJuice } from './core/juice.js';
+import { Settings } from './core/settings.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
 import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
@@ -116,7 +118,8 @@ function blood(pos) {
 }
 let msgTimer = 0;
 function message(text, sec = 2, color = '') { $('msg').textContent = text; $('msg').style.color = color || ''; $('msg').style.opacity = 1; msgTimer = sec; }
-let shake = 0, hitStop = 0;
+const juice = makeJuice(() => Settings.get().shake);
+const flashK = () => Settings.get().reduceFlash ? 0.3 : 1;
 
 // 칼 궤적
 const TRAIL_N = 18;
@@ -321,7 +324,7 @@ class Enemy {
     if (this.hp <= 0) this.die();
   }
   die() {
-    Tokens.give(this.id);
+    Tokens.give(this.id); juice.addTrauma(0.12);
     this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
     if (Math.random() < 0.22) spawnPickup(this.pos.clone());
     Loot.dropFrom(this);
@@ -414,8 +417,8 @@ class Enemy {
       this.body.rotation.set(lean, 0, moving ? Math.sin(this.phase) * 0.07 : 0);
     }
     // 번쩍임
-    if (this.flashT > 0) { this.flashT -= dt; this.setFlash(0.55 * this.flashT / 0.15, 0.06 * this.flashT / 0.15, 0.01); }
-    else if (glow) this.setFlash(0.6 * glow, 0.05 * glow, 0); else this.setFlash(0, 0, 0);
+    if (this.flashT > 0) { this.flashT -= dt; this.setFlash(0.55 * flashK() * this.flashT / 0.15, 0.06 * flashK() * this.flashT / 0.15, 0.01); }
+    else if (glow) this.setFlash(0.6 * flashK() * glow, 0.05 * flashK() * glow, 0); else this.setFlash(0, 0, 0);
     // 체력바
     if (!this.bar.classList.contains('hidden')) {
       const s = worldToScreen(p.clone().setY(T.h + 0.35));
@@ -467,13 +470,13 @@ function hitPlayer(dmg, src, at) {
     if (Inv.equip.shield && player.blockT < 0.22 && !src.T?.ranged) {
       floatText(player.pos, '패링!', 'crit'); spark(player.pos.clone().setY(1.2).addScaledVector(toSrc, 0.7), 0xfff0b0, 2.2);
       if (src.state !== 'dead') { src.state = 'stun'; src.t = 0; src.vel.addScaledVector(toSrc, 6); }
-      hitStop = 0.08; return;
+      juice.feedback('medium'); return;
     }
     dmg = Math.ceil(dmg * (Inv.equip.shield ? 0.2 : 0.5));
     spark(player.pos.clone().setY(1.1).addScaledVector(toSrc, 0.6), 0xd0e0ff, 1.4);
     player.knock.addScaledVector(toSrc, -3);
   } else {
-    player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); shake = 0.25;
+    player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); juice.addTrauma(0.35);
     if (player.state === 'move') { player.state = 'hurt'; player.t = 0; knight.play('impact_2', { fade: 0.06, ts: 1.7, once: true }); }
   }
   dmg = damageTaken(dmg, stats.def);
@@ -484,20 +487,20 @@ function hitPlayer(dmg, src, at) {
 
 function playerAttackHit(atk) {
   const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face));
-  let any = false;
+  let any = false, anyCrit = false;
   for (const e of enemies) {
     if (e.state === 'dead' || player.hitSet.has(e)) continue;
     const to = e.pos.clone().sub(player.pos).setY(0); const d = to.length();
     if (d > atk.reach + e.T.r) continue;
     if (d > 0.6 && f.dot(to.normalize()) < atk.cos) continue;
     player.hitSet.add(e); any = true;
-    const { dmg, crit } = hitDamage(atk.dmg, stats);
+    const { dmg, crit } = hitDamage(atk.dmg, stats); if (crit) anyCrit = true;
     if (stats.leech) { player.hp = Math.min(player.maxHp, player.hp + dmg * stats.leech / 100); updateHud(); }
     e.hurt(dmg, player.pos, atk.heavy);
     floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
     spark(e.pos.clone().setY(e.T.h * 0.6), 0xc83010, 1.0); blood(e.pos.clone().setY(e.T.h * 0.6));
   }
-  if (any) { hitStop = atk.heavy ? 0.09 : 0.05; if (atk.heavy) shake = 0.2; }
+  if (any) juice.feedback(atk.heavy ? 'large' : anyCrit ? 'medium' : 'small');
 }
 
 function shieldBash() {
@@ -510,7 +513,7 @@ function shieldBash() {
     any = true; e.hurt(12, player.pos, true); if (e.state !== 'dead') { e.state = 'stun'; e.t = 0; e.vel.addScaledVector(f, 9); }
     floatText(e.pos.clone().setY(e.T.h - 1.6), '기절', 'info'); spark(e.pos.clone().setY(e.T.h * 0.55), 0xffe0a0, 1.8);
   }
-  if (any) { hitStop = 0.08; shake = 0.25; }
+  if (any) juice.feedback('medium');
 }
 function faceToward(dirX, dirZ) { player.face = Math.atan2(dirX, dirZ); }
 const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -747,10 +750,10 @@ function updateHud() {
 // ---------- 메인 루프 ----------
 const camTarget = new THREE.Vector3();
 let last = performance.now(), elapsed = 0;
-window.__ak = { get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
+window.__ak = { juice, Settings, get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
+  dt *= juice.update(dt);   // 히트스톱은 실제 시간 기준
   elapsed += dt;
   updatePlayer(dt); knight.update(dt);
   enemies = enemies.filter(e => e.update(dt));
@@ -777,8 +780,9 @@ function frame(now) {
   const right = camRight(), fwd = camForward();
   const eye = camTarget.clone().setY(cam.height).addScaledVector(fwd, -cp * dist).addScaledVector(right, cam.shoulder); eye.y += sp * dist;
   camera.position.copy(eye);
-  if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; }
+  const jo = juice.offset(); camera.position.addScaledVector(right, jo.x); camera.position.y += jo.y;
   camera.lookAt(camTarget.x + right.x * cam.shoulder * 0.8 + fwd.x * 3.6, 1.0, camTarget.z + right.z * cam.shoulder * 0.8 + fwd.z * 3.6);
+  if (jo.roll) camera.rotateZ(jo.roll);
   cut.uCam.value.copy(camera.position); cut.uPlayer.value.copy(player.pos).setY(1.3);
   torch.position.set(player.pos.x, 3.2, player.pos.z + 1.2);
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').style.opacity = 0; }
