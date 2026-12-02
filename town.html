@@ -14,6 +14,10 @@ canvas{display:block;width:100%;height:100%}
 #places{position:fixed;right:22px;top:18px;display:grid;gap:8px;text-align:right}
 .tag{padding:7px 12px;background:#100e0bd9;border:1px solid #705633;color:#e5c994;font-size:13px}
 #bottom{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:9px 16px;background:#100e0bdd;border:1px solid #80613a;color:#d9c39b;font-size:13px;white-space:nowrap}
+#stick{display:none;position:fixed;left:22px;bottom:24px;width:116px;height:116px;border:2px solid #c19b64aa;border-radius:50%;background:#17130e88;touch-action:none;z-index:4}
+#knob{position:absolute;left:31px;top:31px;width:50px;height:50px;border-radius:50%;background:#b18b58bb;border:1px solid #e5c994}
+#stick.on{display:block}
+@media(pointer:coarse){#stick{display:block}#bottom{left:auto;right:10px;bottom:12px;transform:none;font-size:10px;white-space:normal;max-width:52%;text-align:right}}
 #back{position:fixed;right:22px;bottom:20px;padding:10px 16px;background:#3b2919;border:1px solid #c09a5b;color:#f3dfb7;text-decoration:none}
 #loading{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#090b10;color:#e7d3a7;z-index:5;letter-spacing:.15em}
 #loading small{margin-top:10px;color:#a9987a;letter-spacing:0}
@@ -25,7 +29,7 @@ canvas{display:block;width:100%;height:100%}
 <canvas id="town"></canvas><div id="shade"></div>
 <div id="top"><b>ASHEN KNIGHT</b><small>잿빛 마을 · ASHEN STREETS</small></div>
 <div id="places"><div class="tag">⚒ 대장간</div><div class="tag">⌂ 여관 · 상점</div><div class="tag">▣ 창고</div><div class="tag">✦ 던전 관문</div></div>
-<div id="bottom">WASD 이동 · 마우스 드래그 시점 회전 · 휠 줌</div>
+<div id="stick"><div id="knob"></div></div><div id="bottom">WASD 이동 · 마우스/화면 드래그 시점 회전 · 휠 줌</div>
 <a id="back" href="./index.html">던전으로 돌아가기</a>
 <div id="loading">ASHEN STREETS<small id="loadText">마을을 준비하는 중…</small></div>
 <script type="module" src="src/town.js"></script>
