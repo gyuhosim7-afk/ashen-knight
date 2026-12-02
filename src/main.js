@@ -418,12 +418,12 @@ function updatePlayer(dt) {
     input.roll = false; p.state = 'roll'; p.t = 0;
     const d = wantMove ? camDir(input.move) : new THREE.Vector3(Math.sin(p.face), 0, Math.cos(p.face));
     p.rollDir.set(d.x, d.z); faceToward(d.x, d.z);
-    knight.play('block_idle', { fade: 0.08 }); // 웅크린 자세로 굴러간다
+    knight.play('roll', { fade: 0.08, ts: 3.3, from: 0.1, once: true }); // 동작 0.1~1.7초 구간(구르는 부분)만 0.5초에 재생
   }
   input.roll = false;
 
   if (p.state === 'roll') {
-    const k = p.t / 0.5; roll = Math.min(1, k) * Math.PI * 2;
+    const k = p.t / 0.5;
     const sp = 11 * (1 - k * 0.6);
     moveCircle(grid, p.pos, p.rollDir.x * sp * dt, p.rollDir.y * sp * dt, p.r);
     if (p.t >= 0.5) p.state = 'move';
@@ -472,7 +472,7 @@ function updatePlayer(dt) {
 
   knight.root.rotation.y = p.face;
   knight.body.rotation.set(roll, 0, 0);
-  knight.body.position.y = KNIGHT_HEIGHT / 2 - (p.state === 'roll' ? Math.sin(Math.min(1, p.t / 0.5) * Math.PI) * 0.35 : 0);
+  knight.body.position.y = KNIGHT_HEIGHT / 2;
   knight.flash(new THREE.Color(1, 0.1, 0.05), p.hurtT > 0 ? p.hurtT * 3 : 0);
 }
 const state_is_move = p => p.state === 'move';

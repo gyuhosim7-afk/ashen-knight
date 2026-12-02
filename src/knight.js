@@ -60,9 +60,9 @@ export class Knight {
     fore.add(this.shieldHolder);
   }
 
-  play(name, { fade = 0.15, ts = 1, once = false } = {}) {
+  play(name, { fade = 0.15, ts = 1, once = false, from = 0 } = {}) {
     const a = this.actions[name]; if (!a) return;
-    a.reset(); a.enabled = true; a.setEffectiveTimeScale(ts); a.setEffectiveWeight(1);
+    a.reset(); a.time = from; a.enabled = true; a.setEffectiveTimeScale(ts); a.setEffectiveWeight(1);
     a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = true;
     if (this.cur && this.cur !== a) a.crossFadeFrom(this.cur, fade, false);
     a.play(); this.cur = a; this.curName = name;

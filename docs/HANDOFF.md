@@ -91,7 +91,7 @@
 - **S3 타락 기사**예요. `assets/models/hero_knight.glb`(1.4MB)가 뼈대와 동작이 들어간 게임용 파일이에요. 원본 `corrupted_unholy-knight.glb`는 뼈대 없는 T자 자세예요.
 - 뼈대는 Mixamo(65개, `mixamorig` 이름). 동작은 Mixamo **Pro Sword And Shield Pack**에서 12개만 골랐어요(제자리, 엉덩이 앞뒤 이동 제거).
   `idle, walk, run, block, block_idle, slash, slash_3, attack_3, impact_2, death, power_up, kick`
-- 구르기 동작은 없어요. 지금은 웅크린 자세(`block_idle`)로 몸을 한 바퀴 굴려요(코드). 나중에 Mixamo에서 roll을 받아 넣으면 돼요.
+- 구르기는 Mixamo `Stand To Roll`(`roll`, 2.37초)이에요. 게임에서는 0.1~1.7초 구간만 3.3배속으로 0.5초에 재생해요(`src/main.js`).
 - 칼은 오른손 뼈, 방패는 왼쪽 아래팔 뼈에 붙였어요(`src/knight.js`). T자 자세 기준으로 방향을 계산해요.
 - 베기 3연타(`src/main.js`의 `ATTACKS`)는 동작 안의 초 단위로 타격 시점(`hit`)을 적어뒀어요. 칼이 가장 빠른 순간을 재서 정한 값이에요.
 - Mixamo에 올린 원본 파일: `mixamo/knight_for_mixamo.zip` (OBJ+텍스처, 키 1.8m).
