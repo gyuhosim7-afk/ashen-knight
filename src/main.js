@@ -25,6 +25,7 @@ import { cellToCanvas, isGridFloor, worldToGridCell } from './new/minimap.mjs';
 import { collidersOutsideExit, findDoorwayCells } from './new/exit-clearance.mjs';
 import { startAutoUpdate } from './new/auto-update.mjs';
 import { Save } from './core/save.js';
+import { createTownWorld } from './town-world.js';
 
 const $ = id => document.getElementById(id);
 const MODEL_DIR = 'assets/models/';
@@ -38,6 +39,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 const scene = new THREE.Scene();
+let sceneMode = 'dungeon';
+let townWorld = null;
 scene.background = new THREE.Color(0x0b0a0c);
 scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
@@ -183,6 +186,7 @@ const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, 
 function queueSkill(skillId) { input.skillRequest = skillId; input.skillRequestAt = performance.now(); }
 addEventListener('keydown', e => {
   keys.add(e.code);
+  if (e.code === 'KeyE' && sceneMode === 'town') { e.preventDefault(); enterDungeon(); return; }
   if (e.code === 'KeyJ' && !Inv.open) input.attackPressed = true;
   if (!e.repeat && SKILL_KEYS[e.code] && !Inv.open) queueSkill(SKILL_KEYS[e.code]);
   if (e.code === 'KeyE') input.skill = true;
@@ -687,7 +691,26 @@ function hitDashTargets(from, to) {
   }
 }
 
+function updateTownPlayer(dt) {
+  const p = player; readInput();
+  if (Screens.paused || p.hp <= 0) return;
+  p.t += dt; p.hurtT = Math.max(0, p.hurtT - dt); p.knock.set(0,0,0);
+  const moving = input.move.lengthSq() > 0.02; let speed = 0;
+  if (moving) {
+    const dir = camDir(input.move); speed = 5.2 * (1 + stats.move / 100) * Math.min(1, input.move.length() * 1.3);
+    const nx = p.pos.x + dir.x * speed * dt, nz = p.pos.z + dir.z * speed * dt;
+    if (!townWorld.blocked(nx, p.pos.z)) p.pos.x = nx;
+    if (!townWorld.blocked(p.pos.x, nz)) p.pos.z = nz;
+    let d = Math.atan2(dir.x, dir.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 14 * dt);
+  }
+  p.state = 'move'; p.combo = 0; p.queued = false; p.skillId = null;
+  input.attackPressed = false; input.attack = false; input.block = false; input.roll = false; input.skill = false; input.skillRequest = null;
+  knight.root.rotation.y = p.face; knight.body.rotation.set(0,0,0); knight.body.position.y = KNIGHT_HEIGHT / 2;
+  knight.base(speed < 0.3 ? 'idle' : speed < 3.2 ? 'walk' : 'run', speed < 0.3 ? 1 : speed < 3.2 ? 1.5 : 1.15);
+}
+
 function updatePlayer(dt) {
+  if (sceneMode === 'town') { updateTownPlayer(dt); return; }
   const p = player; readInput();
   if (Screens.paused) { input.skillRequest = null; input.skill = false; input.roll = false; input.attackPressed = false; return; }
   if (p.hp <= 0) return;
@@ -1031,18 +1054,19 @@ function frame(now) {
   const t0 = performance.now();
   if (!noAdapt && realMs > 0 && realMs < 500 && adapt.step(realMs, dt)) renderer.setPixelRatio(basePR * adapt.scale);
   perf.fps += (1000 / Math.max(1, realMs) - perf.fps) * 0.1;
-  sfx.setCombat(dt, enemies.reduce((n, e) => n + (e.perc.state === 'chase' && e.state !== 'dead' ? 1 : 0), 0));
+  sfx.setCombat(dt, sceneMode === 'dungeon' ? enemies.reduce((n, e) => n + (e.perc.state === 'chase' && e.state !== 'dead' ? 1 : 0), 0) : 0);
   dt *= juice.update(dt);
   if (Screens.paused) dt = 0;                                    // 창이 열려 있으면 게임은 멈춘다   // 히트스톱은 실제 시간 기준
   elapsed += dt;
-  updatePlayer(dt); saveEnteredRoom(); knight.update(dt);
-  enemies = enemies.filter(e => e.update(dt));
-  updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
-  Loot.update(dt, elapsed, input.alt, camera);
-  { const el = $('pickPrompt'); if (Loot.prompt && !Inv.open) { el.textContent = Loot.prompt; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
+  updatePlayer(dt); if (sceneMode === 'dungeon') saveEnteredRoom(); knight.update(dt);
+  if (sceneMode === 'dungeon') {
+    enemies = enemies.filter(e => e.update(dt)); updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
+    Loot.update(dt, elapsed, input.alt, camera);
+    { const el = $('pickPrompt'); if (Loot.prompt && !Inv.open) { el.textContent = Loot.prompt; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
+  } else $('pickPrompt').classList.add('hidden');
   for (let i = fx.length - 1; i >= 0; i--) if (!fx[i].update(dt)) fx.splice(i, 1);
   // 출구
-  if (portal) {
+  if (sceneMode === 'dungeon' && portal) {
     portal.glow.material.opacity = portalOpen ? 0.7 + Math.sin(elapsed * 4) * 0.3 : 0.15;
     if (exitBeam) { exitBeam.material.opacity = portalOpen ? 0.75 + Math.sin(elapsed * 3) * 0.15 : 0.18; exitBeam.material.color.setHex(portalOpen ? 0xffcc44 : 0xff3a2a); }
     updateExitArrow();
@@ -1050,9 +1074,9 @@ function frame(now) {
     if (portalOpen && player.hp > 0 && player.pos.distanceTo(portal.center) < 1.5) { buildFloor(floor + 1); player.hp = Math.min(player.maxHp, player.hp + 30); updateHud(); }
   }
   // 화로 불빛: 가까운 4개만 켠다
-  braziers.forEach(b => { b.d = b.pos.distanceToSquared(player.pos); b.s.scale.setScalar(1.2 + Math.sin(elapsed * 9 + b.ph) * 0.12 + Math.sin(elapsed * 23 + b.ph) * 0.06); });
+  if (sceneMode === 'dungeon') braziers.forEach(b => { b.d = b.pos.distanceToSquared(player.pos); b.s.scale.setScalar(1.2 + Math.sin(elapsed * 9 + b.ph) * 0.12 + Math.sin(elapsed * 23 + b.ph) * 0.06); });
   if ((brazierT -= dt) <= 0 || !nearB.length) { brazierT = 0.25; nearB = braziers.slice().sort((a, b) => a.d - b.d).slice(0, lightPool.length); }
-  lightPool.forEach((l, i) => { const b = nearB[i]; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
+  lightPool.forEach((l, i) => { const b = sceneMode === 'dungeon' ? nearB[i] : null; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
   // 카메라: 캐릭터 뒤에서 어깨 너머로 본다
   camTarget.lerp(player.pos, Math.min(1, dt * 12));
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
@@ -1079,33 +1103,55 @@ Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r)
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;
 buildFloor(Inv.checkpoint?.floor || 1);
+townWorld = createTownWorld(M); scene.add(townWorld.group); townWorld.group.visible = false;
 renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
+if (new URLSearchParams(location.search).get('scene') !== 'dungeon') enterTown();
+refreshTownPanel();
 autoUpdater = startAutoUpdate({
-  safeToReload: () => checkpointReloadSafe,
+  safeToReload: () => sceneMode === 'town',
   beforeReload: () => { Inv.experience = heroXp; Inv.save(); Save.flush(); },
-  onAvailable: version => message(`업데이트 ${version} 준비됨 · 마을에 들어가면 적용돼요`, 6),
+  onAvailable: version => message(`업데이트 ${version} 준비됨 · 마을에서 적용돼요`, 6),
   onApplying: () => message('새 버전을 적용하고 있어요…', 1.5),
 });
-const townLaunch = $('townLaunch');
-if (townLaunch) townLaunch.addEventListener('click', event => {
-  event.preventDefault();
-  Inv.experience = heroXp; Inv.save(); Save.flush();
-  checkpointReloadSafe = true;
-  autoUpdater.setReloadTarget(townLaunch.href);
-  autoUpdater.check().then(() => {
-    if (autoUpdater.pending) {
-      autoUpdater.tryApply();
-    } else {
-      checkpointReloadSafe = false;
-      window.location.href = townLaunch.href;
-    }
-  }).catch(() => {
-    checkpointReloadSafe = false;
-    window.location.href = townLaunch.href;
-  });
-});
+function refreshTownPanel() {
+  if (!$('townPanel')) return;
+  const progress = resolveExperience(heroXp);
+  $('townLevel').textContent = `Lv. ${heroLevel}`;
+  $('townGold').textContent = `금화 ${Inv.gold.toLocaleString()}`;
+  $('townXp').textContent = heroLevel >= LEVEL_CAP ? '최고 레벨' : `${progress.xpIntoLevel.toLocaleString()} / ${progress.xpToNextLevel.toLocaleString()} XP`;
+  $('townBag').textContent = `가방 ${Inv.bag.filter(Boolean).length}/30`;
+  const gear = $('townGear'); gear.textContent = '';
+  for (const [slot, name] of [['weapon','무기'],['armor','갑옷'],['helm','투구'],['shield','방패'],['ring','반지'],['amulet','목걸이']]) {
+    const item = Inv.equip[slot]; const row = document.createElement('div'); row.textContent = `${name}: ${item ? item.name : '없음'}`; gear.append(row);
+  }
+}
+function enterTown() {
+  if (sceneMode === 'town' || !townWorld) return;
+  Inv.experience = heroXp; Inv.save(); Save.flush(); sceneMode = 'town';
+  if (level) level.visible = false;
+  enemies.forEach(e => { e.root.visible = false; e.bar.classList.add('hidden'); });
+  projectiles.forEach(p => { p.s.visible = false; }); pickups.forEach(p => { p.s.visible = false; });
+  townWorld.group.visible = true;
+  player.pos.copy(townWorld.spawn); player.face = Math.PI; player.state = 'move'; player.combo = 0; player.queued = false;
+  knight.play('idle'); cam.yaw = 0; cam.pitch = 0.48; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
+  scene.background = new THREE.Color(0x171b24); scene.fog = new THREE.FogExp2(0x171b24, 0.012);
+  document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('townLaunch').classList.add('hidden');
+  $('lockHint').textContent = '화면을 드래그해 시점을 회전 · WASD 이동 · E 또는 던전 입장';
+  refreshTownPanel(); updateHud(); updateGoldHud();
+}
+function enterDungeon() {
+  if (sceneMode === 'dungeon' || !townWorld) return;
+  sceneMode = 'dungeon'; townWorld.group.visible = false; document.body.classList.remove('town');
+  $('townPanel').classList.add('hidden'); $('townLaunch').classList.remove('hidden');
+  scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
+  cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
+  buildFloor(Inv.checkpoint?.floor || floor || 1); camTarget.copy(player.pos); updateHud(); updateGoldHud();
+}
+$('townLaunch')?.addEventListener('click', event => { event.preventDefault(); enterTown(); });
+$('townEnter')?.addEventListener('click', enterDungeon);
+Inv.onChange = refreshTownPanel;
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);
