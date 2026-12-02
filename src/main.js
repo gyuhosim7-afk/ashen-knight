@@ -1,0 +1,609 @@
+// Ashen Knight 맛보기판
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Knight, KNIGHT_HEIGHT } from './knight.js';
+import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL } from './dungeon.js';
+
+const $ = id => document.getElementById(id);
+const MODEL_DIR = 'assets/models/';
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+
+// ---------- 렌더러 ----------
+const canvas = $('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0a0c);
+scene.fog = new THREE.Fog(0x0b0a0c, 20, 40);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+scene.add(new THREE.HemisphereLight(0x8890b8, 0x1a1414, 1.1));
+const moon = new THREE.DirectionalLight(0x9aa6c8, 0.7); moon.position.set(-4, 10, 3); scene.add(moon);
+const torch = new THREE.PointLight(0xffd6a8, 26, 16, 1.3); scene.add(torch);
+const lightPool = [];
+for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xff7a30, 0, 12, 1.4); scene.add(l); lightPool.push(l); }
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ---------- 자잘한 텍스처 ----------
+function radialTex(stops) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  stops.forEach(([o, col]) => gr.addColorStop(o, col)); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const shadowTex = radialTex([[0, 'rgba(0,0,0,0.7)'], [0.6, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]);
+const fireTex = radialTex([[0, 'rgba(255,240,200,1)'], [0.25, 'rgba(255,160,60,0.9)'], [0.6, 'rgba(200,50,10,0.35)'], [1, 'rgba(0,0,0,0)']]);
+const redTex = radialTex([[0, 'rgba(255,220,220,1)'], [0.3, 'rgba(230,40,40,0.9)'], [1, 'rgba(80,0,0,0)']]);
+const portalTex = radialTex([[0, 'rgba(255,120,80,0.9)'], [0.5, 'rgba(180,20,20,0.4)'], [1, 'rgba(0,0,0,0)']]);
+const shadowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false });
+function blob(size) { const m = new THREE.Mesh(shadowGeo, shadowMat); m.scale.setScalar(size); m.position.y = 0.02; return m; }
+function glowSprite(tex, size, color = 0xffffff) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  s.scale.setScalar(size); return s;
+}
+
+// ---------- 모델 불러오기 ----------
+const ENEMY_TYPES = {
+  rotwalker: { file: 'undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.6 },
+  legion: { file: 'undead_ossuary-legionary.glb', name: '해골 군단병', h: 1.95, hp: 70, dmg: 13, speed: 2.3, range: 2.0, r: 0.5, cd: 1.7, wind: 0.55 },
+  wolf: { file: 'cryptids_gloamwolf.glb', name: '황혼 늑대', h: 1.6, hp: 30, dmg: 7, speed: 4.4, range: 1.6, r: 0.45, cd: 1.1, wind: 0.4 },
+  imp: { file: 'inferno_ash-imp.glb', name: '재 임프', h: 1.2, hp: 26, dmg: 10, speed: 2.8, range: 9, r: 0.4, cd: 2.4, wind: 0.6, ranged: true },
+};
+const PROPS = [
+  ['prop_ones-before_mountain-of-bones.glb', 1.6], ['prop_ones-before_shattered-knight.glb', 1.0],
+  ['prop_ones-before_dismantled-expedition.glb', 1.0], ['prop_ones-before_coalbound-remains.glb', 1.0],
+  ['prop_summoners_skullbound-obelisk.glb', 1.0], ['prop_cryptids_eyebound-totem.glb', 1.0],
+];
+const FILES = ['corrupted_unholy-knight.glb', 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
+  'prop_summoners_crimson-runed-circle.glb', ...Object.values(ENEMY_TYPES).map(t => t.file), ...PROPS.map(p => p[0])];
+
+const manager = new THREE.LoadingManager();
+manager.onProgress = (_u, done, total) => { $('loadText').textContent = `불러오는 중… ${Math.round(done / total * 100)}%`; };
+const loader = new GLTFLoader(manager); loader.setMeshoptDecoder(MeshoptDecoder);
+const M = {};
+await Promise.all(FILES.map(f => loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; })));
+for (const f of FILES) M[f].traverse(o => { if (o.isMesh) { o.castShadow = false; } });
+
+// ---------- 효과 ----------
+const labels = $('labels');
+const fx = []; // {update(dt)->bool alive}
+function worldToScreen(v) {
+  const p = v.clone().project(camera);
+  return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight, vis: p.z < 1 };
+}
+function floatText(pos, text, cls) {
+  const el = document.createElement('div'); el.className = 'dmg ' + (cls || ''); el.textContent = text; labels.appendChild(el);
+  const p = pos.clone(); p.y += 2; const jx = (Math.random() - 0.5) * 0.6; let t = 0;
+  fx.push({ update(dt) {
+    t += dt; p.y += dt * 1.6; const s = worldToScreen(p);
+    el.style.left = (s.x + jx * 40) + 'px'; el.style.top = s.y + 'px'; el.style.opacity = String(Math.min(1, 2.2 - t * 2.4));
+    if (t > 0.9) { el.remove(); return false; } return true;
+  } });
+}
+function spark(pos, color = 0xffd090, size = 1.2) {
+  const s = glowSprite(fireTex, size, color); s.position.copy(pos); scene.add(s); let t = 0;
+  fx.push({ update(dt) { t += dt; s.scale.setScalar(size * (1 + t * 4)); s.material.opacity = 1 - t / 0.25;
+    if (t > 0.25) { scene.remove(s); s.material.dispose(); return false; } return true; } });
+}
+let msgTimer = 0;
+function message(text, sec = 2) { $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
+let shake = 0, hitStop = 0;
+
+// 칼 궤적
+const TRAIL_N = 18;
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_N * 2 * 3), 3));
+{ const idx = []; for (let i = 0; i < TRAIL_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } trailGeo.setIndex(idx); }
+const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+trail.frustumCulled = false; scene.add(trail);
+const trailPts = []; // {a,b,age}
+function updateTrail(dt) {
+  for (const p of trailPts) p.age += dt;
+  while (trailPts.length && trailPts[0].age > 0.16) trailPts.shift();
+  const pos = trailGeo.attributes.position.array, col = trailGeo.attributes.color.array;
+  for (let i = 0; i < TRAIL_N; i++) {
+    const p = trailPts[Math.max(0, trailPts.length - TRAIL_N + i)] || trailPts[0];
+    const k = p ? Math.max(0, 1 - p.age / 0.16) * (i / TRAIL_N) : 0;
+    for (let s = 0; s < 2; s++) {
+      const v = p ? (s ? p.b : p.a) : new THREE.Vector3();
+      pos.set([v.x, v.y, v.z], (i * 2 + s) * 3);
+      const c = (s ? k : k * 0.1) * 0.7;
+      col.set([c * 0.85, c * 0.9, c * 1.0], (i * 2 + s) * 3);
+    }
+  }
+  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
+}
+
+// ---------- 입력 ----------
+const keys = new Set();
+const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, block: false, roll: false, mouse: null, mouseT: -9 };
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code === 'KeyJ') input.attackPressed = true;
+  if (e.code === 'Space' || e.code === 'KeyL') { input.roll = true; e.preventDefault(); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+const mouseNdc = new THREE.Vector2();
+canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouseNdc.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1); input.mouseT = performance.now(); } });
+canvas.addEventListener('mousedown', e => { if (e.button === 0) { input.attackPressed = true; input.mouseHeld = true; } if (e.button === 2) input.mouseBlock = true; input.mouseT = performance.now(); });
+addEventListener('mouseup', e => { if (e.button === 0) input.mouseHeld = false; if (e.button === 2) input.mouseBlock = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+// 터치: 왼쪽 절반 아무데나 누르면 조이스틱
+const stick = $('stick'), knob = $('knob');
+let stickId = null; const stickO = { x: 0, y: 0 }; const touchMove = new THREE.Vector2();
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || stickId !== null || e.clientX > innerWidth * 0.55) return;
+  stickId = e.pointerId; stickO.x = e.clientX; stickO.y = e.clientY;
+  stick.style.left = (e.clientX - 65) + 'px'; stick.style.top = (e.clientY - 65) + 'px'; stick.style.bottom = 'auto';
+  stick.classList.add('on'); knob.style.transform = '';
+});
+addEventListener('pointermove', e => {
+  if (e.pointerId !== stickId) return;
+  let dx = e.clientX - stickO.x, dy = e.clientY - stickO.y; const d = Math.hypot(dx, dy), max = 55;
+  if (d > max) { dx *= max / d; dy *= max / d; }
+  knob.style.transform = `translate(${dx}px,${dy}px)`; touchMove.set(dx / max, dy / max);
+});
+const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; touchMove.set(0, 0); stick.classList.remove('on'); };
+addEventListener('pointerup', endStick); addEventListener('pointercancel', endStick);
+const touchBtn = { attack: false, block: false };
+function bindBtn(id, onDown, onUp) {
+  const el = $(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('active'); onDown(); });
+  const up = e => { el.classList.remove('active'); onUp && onUp(); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+}
+bindBtn('bAttack', () => { touchBtn.attack = true; input.attackPressed = true; }, () => { touchBtn.attack = false; });
+bindBtn('bBlock', () => { touchBtn.block = true; }, () => { touchBtn.block = false; });
+bindBtn('bRoll', () => { input.roll = true; });
+
+function readInput() {
+  const m = input.move.set(0, 0);
+  if (keys.has('KeyW') || keys.has('ArrowUp')) m.y -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) m.y += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) m.x -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) m.x += 1;
+  if (m.lengthSq() > 1) m.normalize();
+  if (touchMove.lengthSq() > 0.02) m.copy(touchMove);
+  input.attack = keys.has('KeyJ') || input.mouseHeld || touchBtn.attack;
+  input.block = keys.has('KeyK') || input.mouseBlock || touchBtn.block;
+}
+
+// ---------- 플레이어 ----------
+const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
+const IDLE = { armR: V(-0.15, -1, 0.25), blade: V(-0.1, -0.15, 1), yaw: 0, lean: 0 };
+const ATTACKS = [
+  { dur: 0.46, hit: 0.42, dmg: 15, reach: 2.7, cos: 0.2, lunge: 0.7, swing: [0.28, 0.6], keys: [
+    [0, IDLE],
+    [0.28, { armR: V(-0.85, 0.3, -0.35), blade: V(-0.7, 0.35, -0.6), yaw: -0.65, lean: 0 }],
+    [0.52, { armR: V(0.75, 0.05, 0.65), blade: V(0.8, 0.0, 0.6), yaw: 0.7, lean: 0.12 }],
+    [0.75, { armR: V(0.6, -0.4, 0.6), blade: V(0.65, -0.3, 0.7), yaw: 0.45, lean: 0.05 }],
+    [1, IDLE]] },
+  { dur: 0.46, hit: 0.42, dmg: 17, reach: 2.7, cos: 0.2, lunge: 0.7, swing: [0.28, 0.6], keys: [
+    [0, IDLE],
+    [0.28, { armR: V(0.55, 0.35, 0.35), blade: V(0.75, 0.35, -0.55), yaw: 0.7, lean: 0 }],
+    [0.52, { armR: V(-0.8, 0.0, 0.6), blade: V(-0.85, -0.05, 0.5), yaw: -0.7, lean: 0.12 }],
+    [0.75, { armR: V(-0.7, -0.4, 0.5), blade: V(-0.6, -0.4, 0.6), yaw: -0.4, lean: 0.05 }],
+    [1, IDLE]] },
+  { dur: 0.66, hit: 0.5, dmg: 30, reach: 3.0, cos: 0.45, lunge: 1.6, heavy: true, swing: [0.36, 0.62], keys: [
+    [0, IDLE],
+    [0.36, { armR: V(-0.2, 1, -0.15), blade: V(0, 0.6, -0.8), yaw: -0.2, lean: -0.25 }],
+    [0.55, { armR: V(-0.1, -0.35, 1), blade: V(0, -0.75, 0.65), yaw: 0.05, lean: 0.4 }],
+    [0.8, { armR: V(-0.1, -0.5, 1), blade: V(0, -0.8, 0.6), yaw: 0.05, lean: 0.3 }],
+    [1, IDLE]] },
+];
+function samplePose(keysArr, t) {
+  let i = 0; while (i < keysArr.length - 2 && t > keysArr[i + 1][0]) i++;
+  const [t0, a] = keysArr[i], [t1, b] = keysArr[i + 1];
+  let k = THREE.MathUtils.clamp((t - t0) / (t1 - t0), 0, 1); k = k * k * (3 - 2 * k);
+  return { armR: a.armR.clone().lerp(b.armR, k).normalize(), blade: a.blade.clone().lerp(b.blade, k).normalize(),
+    yaw: a.yaw + (b.yaw - a.yaw) * k, lean: a.lean + (b.lean - a.lean) * k };
+}
+
+const knight = new Knight(M['corrupted_unholy-knight.glb'], M['weapon_sigil-sword-06.glb'], M['armor_runic-shield-01.glb']);
+knight.body.position.y = KNIGHT_HEIGHT / 2; knight.inner.position.y = -KNIGHT_HEIGHT / 2;
+knight.root.add(blob(1.3));
+scene.add(knight.root);
+
+const player = {
+  pos: knight.root.position, face: 0, hp: 100, maxHp: 100, state: 'move', t: 0, combo: 0, queued: false,
+  rollDir: new THREE.Vector2(), blockT: 0, hurtT: 0, walkPhase: 0, hitSet: new Set(), knock: new THREE.Vector3(), r: 0.42,
+};
+
+// ---------- 몹 ----------
+let enemies = [], projectiles = [], pickups = [];
+class Enemy {
+  constructor(typeKey, pos, level) {
+    const T = ENEMY_TYPES[typeKey]; this.T = T; this.key = typeKey;
+    this.hp = this.maxHp = Math.round(T.hp * (1 + 0.25 * (level - 1)));
+    this.dmg = Math.round(T.dmg * (1 + 0.2 * (level - 1)));
+    this.root = new THREE.Group(); this.root.position.copy(pos); this.root.rotation.y = Math.random() * 6.28;
+    this.body = new THREE.Group(); this.root.add(this.body);
+    const m = M[T.file].clone(); m.scale.setScalar(T.h);
+    this.mats = [];
+    m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); this.mats.push(o.material); } });
+    this.body.add(m); this.root.add(blob(T.h * 0.75));
+    scene.add(this.root);
+    this.state = 'idle'; this.t = 0; this.cd = 0.5 + Math.random(); this.aggro = false; this.flashT = 0;
+    this.vel = new THREE.Vector3(); this.phase = Math.random() * 6; this.stun = 0;
+    this.bar = document.createElement('div'); this.bar.className = 'ebar hidden'; this.bar.innerHTML = '<div></div>'; labels.appendChild(this.bar);
+  }
+  get pos() { return this.root.position; }
+  hurt(dmg, from, heavy) {
+    if (this.state === 'dead') return;
+    this.hp -= dmg; this.aggro = true; this.flashT = 0.15;
+    const dir = this.pos.clone().sub(from).setY(0).normalize();
+    this.vel.addScaledVector(dir, heavy ? 9 : 4);
+    if (heavy || this.state === 'windup' && Math.random() < 0.3) { this.state = 'stagger'; this.t = 0; }
+    this.bar.classList.remove('hidden');
+    if (this.hp <= 0) this.die();
+  }
+  die() {
+    this.state = 'dead'; this.t = 0; kills++; floorKills++; this.bar.remove(); updateHud();
+    if (Math.random() < 0.3) spawnPickup(this.pos.clone());
+    if (!portalOpen && floorKills >= Math.ceil(floorEnemyCount * 0.6)) { portalOpen = true; message('붉은 문이 열렸다'); }
+  }
+  setFlash(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
+  update(dt) {
+    const T = this.T, p = this.pos; this.t += dt;
+    if (this.state === 'dead') {
+      const k = Math.min(1, this.t / 0.45);
+      this.body.rotation.x = -k * Math.PI / 2 * 0.95; this.body.position.y = k * 0.2;
+      if (this.t > 1.2) this.body.position.y = -(this.t - 1.2) * 1.2;
+      if (this.t > 2.4) { scene.remove(this.root); return false; }
+      this.setFlash(0, 0, 0); return true;
+    }
+    // 밀려남
+    if (this.vel.lengthSq() > 0.01) { moveCircle(grid, p, this.vel.x * dt, this.vel.z * dt, T.r); this.vel.multiplyScalar(Math.pow(0.002, dt)); }
+    const to = player.pos.clone().sub(p).setY(0); const dist = to.length(); to.normalize();
+    if (!this.aggro && dist < 11 && player.hp > 0) this.aggro = true;
+    this.cd -= dt;
+    let moving = false; const face = Math.atan2(to.x, to.z);
+    const turn = (rate) => { let d = face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * Math.min(1, rate * dt); };
+    let lean = 0, lunge = 0, glow = 0;
+    if (this.state === 'stagger') { lean = -0.3 * (1 - this.t / 0.4); if (this.t > 0.4) this.state = 'idle'; }
+    else if (this.state === 'stun') { lean = -0.25; this.root.rotation.z = Math.sin(this.t * 14) * 0.08; if (this.t > 1.3) { this.state = 'idle'; this.root.rotation.z = 0; } }
+    else if (this.state === 'windup') {
+      turn(T.ranged ? 8 : 3); const k = this.t / T.wind; lean = -0.35 * k; glow = 0.5 + 0.5 * Math.sin(this.t * 30);
+      if (this.t >= T.wind) {
+        this.state = 'strike'; this.t = 0;
+        if (T.ranged) shootFire(this); else if (player.hp > 0) {
+          const f = new THREE.Vector3(Math.sin(this.root.rotation.y), 0, Math.cos(this.root.rotation.y));
+          if (dist < T.range + 0.7 && f.dot(to) > 0.35) hitPlayer(this.dmg, this);
+        }
+      }
+    } else if (this.state === 'strike') {
+      const k = this.t / 0.35; lean = 0.45 * (1 - k); lunge = Math.sin(Math.min(1, k) * Math.PI) * 0.4;
+      if (this.t > 0.35) { this.state = 'idle'; this.cd = T.cd * (0.8 + Math.random() * 0.4); }
+    } else if (this.aggro && player.hp > 0) {
+      turn(6);
+      let want = 0;
+      if (T.ranged) { if (dist > 7.5) want = 1; else if (dist < 4.5) want = -0.8; }
+      else if (dist > T.range * 0.85) want = 1;
+      if (want) {
+        moving = true;
+        moveCircle(grid, p, to.x * T.speed * want * dt, to.z * T.speed * want * dt, T.r);
+      }
+      if (this.cd <= 0 && dist < T.range) { this.state = 'windup'; this.t = 0; }
+    }
+    // 서로 밀어내기
+    for (const o of enemies) {
+      if (o === this || o.state === 'dead') continue;
+      const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz), min = T.r + o.T.r;
+      if (d < min && d > 0.001) moveCircle(grid, p, dx / d * (min - d) * 0.5, dz / d * (min - d) * 0.5, T.r);
+    }
+    // 걷는 흔들림
+    if (moving) this.phase += dt * T.speed * 3.2;
+    const bob = moving ? Math.abs(Math.sin(this.phase)) * 0.07 : 0;
+    this.body.position.set(0, bob, lunge);
+    this.body.rotation.set(lean, 0, moving ? Math.sin(this.phase) * 0.07 : 0);
+    // 번쩍임
+    if (this.flashT > 0) { this.flashT -= dt; this.setFlash(0.9, 0.85, 0.8); }
+    else if (glow) this.setFlash(0.6 * glow, 0.05 * glow, 0); else this.setFlash(0, 0, 0);
+    // 체력바
+    if (!this.bar.classList.contains('hidden')) {
+      const s = worldToScreen(p.clone().setY(T.h + 0.35));
+      this.bar.style.left = s.x + 'px'; this.bar.style.top = s.y + 'px'; this.bar.firstChild.style.width = Math.max(0, this.hp / this.maxHp * 100) + '%';
+    }
+    return true;
+  }
+}
+
+function shootFire(e) {
+  const s = glowSprite(fireTex, 0.9); const start = e.pos.clone().setY(1.0);
+  s.position.copy(start); scene.add(s);
+  const dir = player.pos.clone().setY(1.0).sub(start).normalize();
+  projectiles.push({ s, dir, t: 0, dmg: e.dmg, from: e });
+}
+function updateProjectiles(dt) {
+  projectiles = projectiles.filter(pr => {
+    pr.t += dt; pr.s.position.addScaledVector(pr.dir, 9 * dt); pr.s.material.rotation += dt * 6;
+    const hitWall = !canStand(grid, pr.s.position.x, pr.s.position.z, 0.05);
+    const d = pr.s.position.clone().setY(0).distanceTo(player.pos.clone().setY(0));
+    if (d < 0.65 && player.hp > 0) hitPlayer(pr.dmg, pr.from, pr.s.position);
+    if (d < 0.65 || hitWall || pr.t > 2.5) { spark(pr.s.position, 0xff8040, 1.4); scene.remove(pr.s); pr.s.material.dispose(); return false; }
+    return true;
+  });
+}
+
+function spawnPickup(pos) {
+  const s = glowSprite(redTex, 0.7); s.position.copy(pos).setY(0.6); scene.add(s);
+  pickups.push({ s, t: 0 });
+}
+function updatePickups(dt) {
+  pickups = pickups.filter(pk => {
+    pk.t += dt; pk.s.position.y = 0.6 + Math.sin(pk.t * 3) * 0.12;
+    if (pk.s.position.clone().setY(0).distanceTo(player.pos) < 1.0 && player.hp < player.maxHp) {
+      const heal = Math.min(25, player.maxHp - player.hp); player.hp += heal; updateHud();
+      floatText(player.pos, '+' + heal, 'info'); scene.remove(pk.s); return false;
+    }
+    return true;
+  });
+}
+
+// ---------- 전투 ----------
+function hitPlayer(dmg, src, at) {
+  if (player.state === 'roll' || player.hp <= 0) return;
+  const from = (at || src.pos).clone().setY(0);
+  const toSrc = from.sub(player.pos).setY(0).normalize();
+  const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face));
+  if (player.state === 'block' && f.dot(toSrc) > 0.2) {
+    if (player.blockT < 0.22 && !src.T?.ranged) {
+      floatText(player.pos, '패링!', 'crit'); spark(player.pos.clone().setY(1.2).addScaledVector(toSrc, 0.7), 0xfff0b0, 2.2);
+      if (src.state !== 'dead') { src.state = 'stun'; src.t = 0; src.vel.addScaledVector(toSrc, 6); }
+      hitStop = 0.08; return;
+    }
+    dmg = Math.ceil(dmg * 0.2);
+    spark(player.pos.clone().setY(1.1).addScaledVector(toSrc, 0.6), 0xd0e0ff, 1.4);
+    player.knock.addScaledVector(toSrc, -3);
+  } else {
+    player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); shake = 0.25;
+  }
+  player.hp = Math.max(0, player.hp - dmg);
+  floatText(player.pos, '-' + dmg, 'hurt'); updateHud();
+  if (player.hp <= 0) playerDie();
+}
+
+function playerAttackHit(atk) {
+  const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face));
+  let any = false;
+  for (const e of enemies) {
+    if (e.state === 'dead' || player.hitSet.has(e)) continue;
+    const to = e.pos.clone().sub(player.pos).setY(0); const d = to.length();
+    if (d > atk.reach + e.T.r) continue;
+    if (d > 0.6 && f.dot(to.normalize()) < atk.cos) continue;
+    player.hitSet.add(e); any = true;
+    const crit = Math.random() < 0.15;
+    const dmg = Math.round(atk.dmg * (0.85 + Math.random() * 0.3) * (crit ? 1.8 : 1));
+    e.hurt(dmg, player.pos, atk.heavy);
+    floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
+    spark(e.pos.clone().setY(e.T.h * 0.6), 0xffc070, 1.6);
+  }
+  if (any) { hitStop = atk.heavy ? 0.09 : 0.05; if (atk.heavy) shake = 0.2; }
+}
+
+function faceToward(dirX, dirZ) { player.face = Math.atan2(dirX, dirZ); }
+const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function aimDirection() {
+  // 1) 마우스  2) 이동 방향  3) 가까운 적
+  if (!isTouch && performance.now() - input.mouseT < 4000) {
+    _ray.setFromCamera(mouseNdc, camera); const hit = new THREE.Vector3();
+    if (_ray.ray.intersectPlane(_plane, hit)) { const d = hit.sub(player.pos); if (d.lengthSq() > 0.01) return d.setY(0).normalize(); }
+  }
+  let best = null, bd = 6;
+  for (const e of enemies) { if (e.state === 'dead') continue; const d = e.pos.distanceTo(player.pos); if (d < bd) { bd = d; best = e; } }
+  if (best && (input.move.lengthSq() < 0.05 || bd < 3.5)) return best.pos.clone().sub(player.pos).setY(0).normalize();
+  if (input.move.lengthSq() > 0.05) return camDir(input.move);
+  return null;
+}
+// 화면 방향(조이스틱) → 월드 방향. 카메라는 -z 쪽을 앞으로 본다
+function camDir(m) { return new THREE.Vector3(m.x, 0, m.y).normalize(); }
+
+function startAttack(idx) {
+  player.state = 'attack'; player.t = 0; player.combo = idx; player.queued = false; player.hitSet.clear();
+  const d = aimDirection(); if (d) faceToward(d.x, d.z);
+}
+
+function updatePlayer(dt) {
+  const p = player; readInput();
+  if (p.hp <= 0) return;
+  p.t += dt; p.hurtT -= dt;
+  if (p.knock.lengthSq() > 0.01) { moveCircle(grid, p.pos, p.knock.x * dt, p.knock.z * dt, p.r); p.knock.multiplyScalar(Math.pow(0.001, dt)); }
+  let pose = IDLE, lean = 0, roll = 0, speed = 0, moveDir = null;
+  const pz = knight.pose;
+  const wantMove = input.move.lengthSq() > 0.02;
+
+  if (input.roll && p.state !== 'roll' && (p.state !== 'attack' || p.t > ATTACKS[p.combo].dur * 0.35)) {
+    input.roll = false; p.state = 'roll'; p.t = 0;
+    const d = wantMove ? camDir(input.move) : new THREE.Vector3(Math.sin(p.face), 0, Math.cos(p.face));
+    p.rollDir.set(d.x, d.z); faceToward(d.x, d.z);
+  }
+  input.roll = false;
+
+  if (p.state === 'roll') {
+    const k = p.t / 0.5; roll = Math.min(1, k) * Math.PI * 2;
+    const sp = 11 * (1 - k * 0.6);
+    moveCircle(grid, p.pos, p.rollDir.x * sp * dt, p.rollDir.y * sp * dt, p.r);
+    if (p.t >= 0.5) p.state = 'move';
+  } else if (p.state === 'attack') {
+    const atk = ATTACKS[p.combo], k = p.t / atk.dur;
+    pose = samplePose(atk.keys, k);
+    if (input.attackPressed && k > 0.35) p.queued = true;
+    if (input.attack && k > 0.55) p.queued = true;
+    // 앞으로 내딛기
+    const lungeK = THREE.MathUtils.clamp((k - atk.swing[0]) / (atk.swing[1] - atk.swing[0]), 0, 1);
+    if (lungeK > 0 && lungeK < 1) moveCircle(grid, p.pos, Math.sin(p.face) * atk.lunge / (atk.dur * (atk.swing[1] - atk.swing[0])) * dt,
+      Math.cos(p.face) * atk.lunge / (atk.dur * (atk.swing[1] - atk.swing[0])) * dt, p.r);
+    if (k >= atk.hit && !p.didHit) { p.didHit = true; playerAttackHit(atk); }
+    if (k > atk.swing[0] && k < atk.swing[1] + 0.05) {
+      trailPts.push({ a: knight.swordBase.getWorldPosition(new THREE.Vector3()), b: knight.swordTip.getWorldPosition(new THREE.Vector3()), age: 0 });
+    }
+    lean = pose.lean;
+    if (k >= 1) {
+      p.didHit = false;
+      if (p.queued) startAttack((p.combo + 1) % 3);
+      else { p.state = 'move'; p.combo = 0; }
+    } else if (p.queued && k > 0.82 && p.combo < 2) { p.didHit = false; startAttack(p.combo + 1); }
+  } else {
+    // 이동 / 막기
+    const blocking = input.block;
+    if (blocking && p.state !== 'block') { p.state = 'block'; p.blockT = 0; }
+    if (!blocking && p.state === 'block') p.state = 'move';
+    if (p.state === 'block') p.blockT += dt;
+    if (input.attackPressed || (input.attack && p.state !== 'block')) { p.didHit = false; startAttack(0); }
+    else if (wantMove) {
+      moveDir = camDir(input.move);
+      speed = (p.state === 'block' ? 2.2 : 5.2) * Math.min(1, input.move.length() * 1.3);
+      moveCircle(grid, p.pos, moveDir.x * speed * dt, moveDir.z * speed * dt, p.r);
+      if (p.state !== 'block') {
+        let d = Math.atan2(moveDir.x, moveDir.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d));
+        p.face += d * Math.min(1, 14 * dt);
+      }
+    }
+    if (p.state === 'block') {
+      let best = null, bd = 7;
+      for (const e of enemies) { if (e.state === 'dead') continue; const d = e.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = e; } }
+      if (best) { const to = best.pos.clone().sub(p.pos); let d = Math.atan2(to.x, to.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 10 * dt); }
+    }
+  }
+  input.attackPressed = false;
+
+  // 자세
+  p.walkPhase += dt * speed * 1.9;
+  const walking = speed > 0.3;
+  const swing = walking ? Math.sin(p.walkPhase) : 0;
+  pz.leg = THREE.MathUtils.lerp(pz.leg, swing * 0.42, Math.min(1, dt * 18));
+  pz.armR.copy(pose.armR); pz.blade.copy(pose.blade);
+  if (p.state !== 'attack') {
+    pz.armR.add(new THREE.Vector3(0, 0, swing * -0.25)).normalize();
+  }
+  if (p.state === 'block') {
+    pz.armL.lerp(V(0.35, -0.05, 1), Math.min(1, dt * 25)).normalize();
+    pz.shieldFace.lerp(V(-0.1, 0, 1), Math.min(1, dt * 25)).normalize();
+  } else {
+    pz.armL.lerp(V(0.25, -1, 0.1 + swing * 0.25), Math.min(1, dt * 14)).normalize();
+    pz.shieldFace.lerp(V(1, 0, 0.35), Math.min(1, dt * 14)).normalize();
+  }
+  knight.apply();
+  knight.root.rotation.y = p.face;
+  knight.body.rotation.set(lean + roll + (walking ? 0.08 : 0), pose.yaw, 0);
+  knight.body.position.y = KNIGHT_HEIGHT / 2 + (walking ? Math.abs(Math.cos(p.walkPhase)) * 0.05 : 0) - (p.state === 'roll' ? Math.sin(Math.min(1, p.t / 0.5) * Math.PI) * 0.5 : 0);
+  knight.flash(new THREE.Color(1, 0.1, 0.05), p.hurtT > 0 ? p.hurtT * 3 : 0);
+}
+
+function playerDie() {
+  player.state = 'dead'; knight.body.rotation.x = -1.4; knight.body.position.y = 0.35;
+  setTimeout(() => { $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden'); }, 900);
+}
+$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.state = 'move'; buildFloor(1); });
+
+// ---------- 층 만들기 ----------
+let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
+function clearFloor() {
+  if (level) { scene.remove(level); }
+  for (const e of enemies) { scene.remove(e.root); e.bar.remove(); }
+  for (const pr of projectiles) scene.remove(pr.s);
+  for (const pk of pickups) scene.remove(pk.s);
+  enemies = []; projectiles = []; pickups = []; braziers = [];
+}
+function placeProp(file, pos, rot, target, scale = 1) {
+  const m = M[file].clone(); m.position.copy(pos); m.rotation.y = rot;
+  const b = new THREE.Box3().setFromObject(m); const s = b.getSize(new THREE.Vector3());
+  const k = Math.min(1, 2.4 / Math.max(s.x, s.y, s.z)) * scale; m.scale.multiplyScalar(k);
+  target.add(m); return m;
+}
+function buildFloor(n) {
+  clearFloor(); floor = n; floorKills = 0; portalOpen = false;
+  const d = generate(Date.now() ^ (n * 7919)); grid = d.grid; const r = d.rand;
+  level = buildMeshes(d); scene.add(level);
+  const rooms = d.rooms;
+  const start = toWorld(rooms[0].cx, rooms[0].cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
+  // 소품과 화로
+  rooms.forEach((rm, ri) => {
+    const nProps = 1 + Math.floor(r() * 3);
+    for (let k = 0; k < nProps; k++) {
+      const i = rm.x + 1 + Math.floor(r() * (rm.w - 2)), j = r() < 0.5 ? rm.y : rm.y + rm.h - 1;
+      const [file, sc] = PROPS[Math.floor(r() * PROPS.length)];
+      placeProp(file, toWorld(i, j), r() * 6.28, level, sc);
+    }
+    const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(0.2, 0, 0.2));
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 1.1, 8), new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 1 }));
+    post.position.copy(corner).setY(0.55); level.add(post);
+    const fire = glowSprite(fireTex, 1.3); fire.position.copy(corner).setY(1.35); level.add(fire);
+    braziers.push({ pos: fire.position, s: fire, ph: r() * 10 });
+  });
+  // 출구
+  const last = rooms[rooms.length - 1], ep = toWorld(last.cx, last.cy);
+  portal = placeProp('prop_summoners_crimson-runed-circle.glb', ep, 0, level, 1);
+  portal.scale.multiplyScalar(1.4);
+  const pg = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: portalTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  pg.position.copy(ep).setY(0.15); level.add(pg); portal.glow = pg; portal.center = ep;
+  // 몹
+  const pool = n === 1 ? ['rotwalker', 'rotwalker', 'legion', 'wolf', 'imp'] : ['rotwalker', 'legion', 'legion', 'wolf', 'wolf', 'imp', 'imp'];
+  for (let ri = 1; ri < rooms.length; ri++) {
+    const rm = rooms[ri], cnt = 2 + Math.floor(r() * (2 + Math.min(3, n)));
+    for (let k = 0; k < cnt; k++) {
+      const i = rm.x + 1 + Math.floor(r() * (rm.w - 2)), j = rm.y + 1 + Math.floor(r() * (rm.h - 2));
+      const pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 1.2, 0, (r() - 0.5) * 1.2));
+      enemies.push(new Enemy(pool[Math.floor(r() * pool.length)], pos, n));
+    }
+  }
+  floorEnemyCount = enemies.length;
+  updateHud(); message(`${n}층 — 잿빛 지하`, 2.2);
+}
+
+function updateHud() {
+  $('hpFill').style.width = (player.hp / player.maxHp * 100) + '%';
+  $('hpText').textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+  $('floorText').textContent = `${floor}층`; $('killText').textContent = kills;
+}
+
+// ---------- 메인 루프 ----------
+const camOff = new THREE.Vector3(0, 10.5, 7.8), camTarget = new THREE.Vector3();
+let last = performance.now(), elapsed = 0;
+window.__ak = { camOff, player, get enemies() { return enemies; }, input, knight, buildFloor };
+function frame(now) {
+  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
+  elapsed += dt;
+  updatePlayer(dt);
+  enemies = enemies.filter(e => e.update(dt));
+  updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
+  for (let i = fx.length - 1; i >= 0; i--) if (!fx[i].update(dt)) fx.splice(i, 1);
+  // 출구
+  if (portal) {
+    portal.glow.material.opacity = portalOpen ? 0.7 + Math.sin(elapsed * 4) * 0.3 : 0.15;
+    if (portalOpen && player.hp > 0 && player.pos.distanceTo(portal.center) < 1.5) { buildFloor(floor + 1); player.hp = Math.min(player.maxHp, player.hp + 30); updateHud(); }
+  }
+  // 화로 불빛: 가까운 4개만 켠다
+  braziers.forEach(b => { b.d = b.pos.distanceToSquared(player.pos); b.s.scale.setScalar(1.2 + Math.sin(elapsed * 9 + b.ph) * 0.12 + Math.sin(elapsed * 23 + b.ph) * 0.06); });
+  const near = braziers.slice().sort((a, b) => a.d - b.d);
+  lightPool.forEach((l, i) => { const b = near[i]; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
+  // 카메라
+  const off = camOff.clone().multiplyScalar(camera.aspect < 1 ? 1.35 : 1);
+  camTarget.lerp(player.pos, Math.min(1, dt * 8));
+  camera.position.copy(camTarget).add(off);
+  if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; }
+  camera.lookAt(camTarget.x, camTarget.y + 0.8, camTarget.z);
+  torch.position.set(player.pos.x, 3.2, player.pos.z + 1.2);
+  if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').style.opacity = 0; }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+buildFloor(1);
+camTarget.copy(player.pos);
+$('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
+if (isTouch) $('touch').classList.remove('hidden');
+window.__ak.ready = true;
+requestAnimationFrame(frame);
