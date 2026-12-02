@@ -17,13 +17,8 @@
   - 장비 등급과 강화 시스템
 
 ## 아직 정하지 않은 것 (주인에게 물어볼 것)
-1. **주인공 기사 모델**
-   - A: KayKit 기사 (CC0). 동작이 다 있지만 귀여운 느낌이에요.
-   - B: S3 Unholy Knight. 분위기는 맞지만 뼈대가 없어요.
-   - C: A로 시작하고 나중에 B로 바꾸기. 추천안이에요.
-2. **뼈대 넣는 방법** (Sotudios와 Veyr 모델은 뼈대와 동작이 없어요)
-   - 방법 1: 자동으로 뼈대 넣기
-   - 방법 2: 주인이 Mixamo에서 "With Skin"으로 뼈대를 넣어서 보내기
+1. ~~주인공 기사 모델~~ → **정해짐: S3 타락 기사.** 아래 "주인공 기사" 참고.
+2. ~~뼈대 넣는 방법~~ → **정해짐: 주인이 Mixamo에서 직접 넣음.** 몹은 아직 뼈대 없음(두 발 몹부터 같은 방법으로 넣을 예정).
 3. **몹과 보스를 어느 층에 둘지**: 아래 목록을 보여주고 주인이 고르게 하세요.
 
 ## 만드는 순서 (주인과 합의한 것)
@@ -90,3 +85,19 @@
 - **Veyr (Cinder Gate Assets):** 게임에 쓰는 건 괜찮아요. 원본 파일을 에셋 팩으로 재배포하는 건 금지예요. AI 학습에 쓰는 것도 금지예요.
 - **흑룡 (BGE Dragon 2.5, 3DHaupt):** 무료예요.
 - 커밋 메시지나 저장소 파일에 모델 ID를 적지 마세요. 사용자 이메일은 비공개예요.
+
+
+## 주인공 기사 (정해짐)
+- **S3 타락 기사**예요. `assets/models/hero_knight.glb`(1.4MB)가 뼈대와 동작이 들어간 게임용 파일이에요. 원본 `corrupted_unholy-knight.glb`는 뼈대 없는 T자 자세예요.
+- 뼈대는 Mixamo(65개, `mixamorig` 이름). 동작은 Mixamo **Pro Sword And Shield Pack**에서 12개만 골랐어요(제자리, 엉덩이 앞뒤 이동 제거).
+  `idle, walk, run, block, block_idle, slash, slash_3, attack_3, impact_2, death, power_up, kick`
+- 구르기 동작은 없어요. 지금은 웅크린 자세(`block_idle`)로 몸을 한 바퀴 굴려요(코드). 나중에 Mixamo에서 roll을 받아 넣으면 돼요.
+- 칼은 오른손 뼈, 방패는 왼쪽 아래팔 뼈에 붙였어요(`src/knight.js`). T자 자세 기준으로 방향을 계산해요.
+- 베기 3연타(`src/main.js`의 `ATTACKS`)는 동작 안의 초 단위로 타격 시점(`hit`)을 적어뒀어요. 칼이 가장 빠른 순간을 재서 정한 값이에요.
+- Mixamo에 올린 원본 파일: `mixamo/knight_for_mixamo.zip` (OBJ+텍스처, 키 1.8m).
+
+## 지금 돌아가는 맛보기판
+- `index.html` + `src/` (main, knight, dungeon, style). 서버만 있으면 돼요: `python3 -m http.server` 후 브라우저로 열기.
+- 조작: PC는 WASD, 클릭/J 베기, 우클릭/K 막기, Space 구르기. 모바일은 왼쪽 화면 드래그 + 오른쪽 버튼.
+- 몹 4종(썩은 보행자, 해골 군단병, 황혼 늑대, 재 임프)은 뼈대 없이 코드로 흔들어요.
+- 바닥·벽은 Poly Haven CC0 재질(`assets/textures/`).

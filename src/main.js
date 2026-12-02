@@ -63,14 +63,15 @@ const PROPS = [
   ['prop_ones-before_dismantled-expedition.glb', 1.0], ['prop_ones-before_coalbound-remains.glb', 1.0],
   ['prop_summoners_skullbound-obelisk.glb', 1.0], ['prop_cryptids_eyebound-totem.glb', 1.0],
 ];
-const FILES = ['corrupted_unholy-knight.glb', 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
+const HERO = 'hero_knight.glb';
+const FILES = [HERO, 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
   'prop_summoners_crimson-runed-circle.glb', ...Object.values(ENEMY_TYPES).map(t => t.file), ...PROPS.map(p => p[0])];
 
 const manager = new THREE.LoadingManager();
 manager.onProgress = (_u, done, total) => { $('loadText').textContent = `불러오는 중… ${Math.round(done / total * 100)}%`; };
 const loader = new GLTFLoader(manager); loader.setMeshoptDecoder(MeshoptDecoder);
-const M = {};
-await Promise.all(FILES.map(f => loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; })));
+const M = {}, A = {};
+await Promise.all(FILES.map(f => loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; A[f] = g.animations; })));
 for (const f of FILES) M[f].traverse(o => { if (o.isMesh) { o.castShadow = false; } });
 
 // ---------- 효과 ----------
@@ -128,8 +129,8 @@ function updateTrail(dt) {
     for (let s = 0; s < 2; s++) {
       const v = p ? (s ? p.b : p.a) : new THREE.Vector3();
       pos.set([v.x, v.y, v.z], (i * 2 + s) * 3);
-      const c = (s ? k : k * 0.05) * 0.55;
-      col.set([c * 1.0, c * 0.32, c * 0.08], (i * 2 + s) * 3);
+      const c = (s ? k : k * 0.05) * 0.4;
+      col.set([c * 1.0, c * 0.4, c * 0.12], (i * 2 + s) * 3);
     }
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
@@ -191,38 +192,14 @@ function readInput() {
 }
 
 // ---------- 플레이어 ----------
-const V = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
-const IDLE = { armR: V(-0.15, -1, 0.25), blade: V(-0.1, -0.15, 1), yaw: 0, lean: 0 };
+// 시간은 "동작 안의 초". ts는 재생 빠르기. hit=칼이 가장 빠른 순간, swing=궤적이 보이는 구간, chain=다음 타로 이어지는 시점
 const ATTACKS = [
-  { dur: 0.46, hit: 0.42, dmg: 15, reach: 2.7, cos: 0.2, lunge: 0.7, swing: [0.28, 0.6], keys: [
-    [0, IDLE],
-    [0.28, { armR: V(-0.85, 0.3, -0.35), blade: V(-0.7, 0.35, -0.6), yaw: -0.65, lean: 0 }],
-    [0.52, { armR: V(0.75, 0.05, 0.65), blade: V(0.8, 0.0, 0.6), yaw: 0.7, lean: 0.12 }],
-    [0.75, { armR: V(0.6, -0.4, 0.6), blade: V(0.65, -0.3, 0.7), yaw: 0.45, lean: 0.05 }],
-    [1, IDLE]] },
-  { dur: 0.46, hit: 0.42, dmg: 17, reach: 2.7, cos: 0.2, lunge: 0.7, swing: [0.28, 0.6], keys: [
-    [0, IDLE],
-    [0.28, { armR: V(0.55, 0.35, 0.35), blade: V(0.75, 0.35, -0.55), yaw: 0.7, lean: 0 }],
-    [0.52, { armR: V(-0.8, 0.0, 0.6), blade: V(-0.85, -0.05, 0.5), yaw: -0.7, lean: 0.12 }],
-    [0.75, { armR: V(-0.7, -0.4, 0.5), blade: V(-0.6, -0.4, 0.6), yaw: -0.4, lean: 0.05 }],
-    [1, IDLE]] },
-  { dur: 0.66, hit: 0.5, dmg: 30, reach: 3.0, cos: 0.45, lunge: 1.6, heavy: true, swing: [0.36, 0.62], keys: [
-    [0, IDLE],
-    [0.36, { armR: V(-0.2, 1, -0.15), blade: V(0, 0.6, -0.8), yaw: -0.2, lean: -0.25 }],
-    [0.55, { armR: V(-0.1, -0.35, 1), blade: V(0, -0.75, 0.65), yaw: 0.05, lean: 0.4 }],
-    [0.8, { armR: V(-0.1, -0.5, 1), blade: V(0, -0.8, 0.6), yaw: 0.05, lean: 0.3 }],
-    [1, IDLE]] },
+  { clip: 'slash',    ts: 1.7,  hit: 0.58, swing: [0.45, 0.72], chain: 0.88, end: 1.3,  dmg: 15, reach: 2.7, cos: 0.2,  lunge: 0.8 },
+  { clip: 'slash_3',  ts: 1.6,  hit: 0.80, swing: [0.55, 0.98], chain: 1.05, end: 1.35, dmg: 17, reach: 2.7, cos: 0.2,  lunge: 0.8 },
+  { clip: 'attack_3', ts: 1.35, hit: 0.77, swing: [0.55, 0.98], chain: 99,   end: 1.5,  dmg: 30, reach: 3.0, cos: 0.45, lunge: 1.5, heavy: true },
 ];
-function samplePose(keysArr, t) {
-  let i = 0; while (i < keysArr.length - 2 && t > keysArr[i + 1][0]) i++;
-  const [t0, a] = keysArr[i], [t1, b] = keysArr[i + 1];
-  let k = THREE.MathUtils.clamp((t - t0) / (t1 - t0), 0, 1); k = k * k * (3 - 2 * k);
-  return { armR: a.armR.clone().lerp(b.armR, k).normalize(), blade: a.blade.clone().lerp(b.blade, k).normalize(),
-    yaw: a.yaw + (b.yaw - a.yaw) * k, lean: a.lean + (b.lean - a.lean) * k };
-}
-
-const knight = new Knight(M['corrupted_unholy-knight.glb'], M['weapon_sigil-sword-06.glb'], M['armor_runic-shield-01.glb']);
-knight.body.position.y = KNIGHT_HEIGHT / 2; knight.inner.position.y = -KNIGHT_HEIGHT / 2;
+const knight = new Knight({ scene: M[HERO], animations: A[HERO] }, M['weapon_sigil-sword-06.glb'], M['armor_runic-shield-01.glb']);
+knight.play('idle');
 knight.root.add(blob(1.3));
 scene.add(knight.root);
 
@@ -379,6 +356,7 @@ function hitPlayer(dmg, src, at) {
     player.knock.addScaledVector(toSrc, -3);
   } else {
     player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); shake = 0.25;
+    if (player.state === 'move') { player.state = 'hurt'; player.t = 0; knight.play('impact_2', { fade: 0.06, ts: 1.7, once: true }); }
   }
   player.hp = Math.max(0, player.hp - dmg);
   floatText(player.pos, '-' + dmg, 'hurt'); updateHud();
@@ -421,8 +399,10 @@ function aimDirection() {
 function camDir(m) { return new THREE.Vector3(m.x, 0, m.y).normalize(); }
 
 function startAttack(idx) {
-  player.state = 'attack'; player.t = 0; player.combo = idx; player.queued = false; player.hitSet.clear();
+  const a = ATTACKS[idx];
+  player.state = 'attack'; player.t = 0; player.combo = idx; player.queued = false; player.didHit = false; player.hitSet.clear();
   const d = aimDirection(); if (d) faceToward(d.x, d.z);
+  knight.play(a.clip, { fade: idx ? 0.1 : 0.12, ts: a.ts, once: true });
 }
 
 function updatePlayer(dt) {
@@ -430,14 +410,15 @@ function updatePlayer(dt) {
   if (p.hp <= 0) return;
   p.t += dt; p.hurtT -= dt;
   if (p.knock.lengthSq() > 0.01) { moveCircle(grid, p.pos, p.knock.x * dt, p.knock.z * dt, p.r); p.knock.multiplyScalar(Math.pow(0.001, dt)); }
-  let pose = IDLE, lean = 0, roll = 0, speed = 0, moveDir = null;
-  const pz = knight.pose;
+  let roll = 0, speed = 0;
   const wantMove = input.move.lengthSq() > 0.02;
 
-  if (input.roll && p.state !== 'roll' && (p.state !== 'attack' || p.t > ATTACKS[p.combo].dur * 0.35)) {
+  // 구르기
+  if (input.roll && p.state !== 'roll' && (p.state !== 'attack' || knight.clipTime > ATTACKS[p.combo].hit) && (p.state !== 'hurt' || p.t > 0.15)) {
     input.roll = false; p.state = 'roll'; p.t = 0;
     const d = wantMove ? camDir(input.move) : new THREE.Vector3(Math.sin(p.face), 0, Math.cos(p.face));
     p.rollDir.set(d.x, d.z); faceToward(d.x, d.z);
+    knight.play('block_idle', { fade: 0.08 }); // 웅크린 자세로 굴러간다
   }
   input.roll = false;
 
@@ -447,76 +428,60 @@ function updatePlayer(dt) {
     moveCircle(grid, p.pos, p.rollDir.x * sp * dt, p.rollDir.y * sp * dt, p.r);
     if (p.t >= 0.5) p.state = 'move';
   } else if (p.state === 'attack') {
-    const atk = ATTACKS[p.combo], k = p.t / atk.dur;
-    pose = samplePose(atk.keys, k);
-    if (input.attackPressed && k > 0.35) p.queued = true;
-    if (input.attack && k > 0.55) p.queued = true;
-    // 앞으로 내딛기
-    const lungeK = THREE.MathUtils.clamp((k - atk.swing[0]) / (atk.swing[1] - atk.swing[0]), 0, 1);
-    if (lungeK > 0 && lungeK < 1) moveCircle(grid, p.pos, Math.sin(p.face) * atk.lunge / (atk.dur * (atk.swing[1] - atk.swing[0])) * dt,
-      Math.cos(p.face) * atk.lunge / (atk.dur * (atk.swing[1] - atk.swing[0])) * dt, p.r);
-    if (k >= atk.hit && !p.didHit) { p.didHit = true; playerAttackHit(atk); }
-    if (k > atk.swing[0] && k < atk.swing[1] + 0.05) {
+    const atk = ATTACKS[p.combo], ct = knight.clipTime;
+    if (input.attackPressed && ct > atk.hit - 0.25) p.queued = true;
+    if (input.attack && ct > atk.hit - 0.1) p.queued = true;
+    // 칼을 휘두르는 동안 앞으로 내딛기
+    if (ct > atk.swing[0] && ct < atk.swing[1]) {
+      const v = atk.lunge * atk.ts / (atk.swing[1] - atk.swing[0]);
+      moveCircle(grid, p.pos, Math.sin(p.face) * v * dt, Math.cos(p.face) * v * dt, p.r);
       trailPts.push({ a: knight.swordBase.getWorldPosition(new THREE.Vector3()), b: knight.swordTip.getWorldPosition(new THREE.Vector3()), age: 0 });
     }
-    lean = pose.lean;
-    if (k >= 1) {
-      p.didHit = false;
-      if (p.queued) startAttack((p.combo + 1) % 3);
-      else { p.state = 'move'; p.combo = 0; }
-    } else if (p.queued && k > 0.82 && p.combo < 2) { p.didHit = false; startAttack(p.combo + 1); }
+    if (ct >= atk.hit && !p.didHit) { p.didHit = true; playerAttackHit(atk); }
+    if (p.queued && ct >= atk.chain && p.combo < 2) startAttack(p.combo + 1);
+    else if (ct >= atk.end || knight.clipEnded) { p.state = 'move'; p.combo = 0; }
   } else {
-    // 이동 / 막기
-    const blocking = input.block;
-    if (blocking && p.state !== 'block') { p.state = 'block'; p.blockT = 0; }
-    if (!blocking && p.state === 'block') p.state = 'move';
-    if (p.state === 'block') p.blockT += dt;
-    if (input.attackPressed || (input.attack && p.state !== 'block')) { p.didHit = false; startAttack(0); }
-    else if (wantMove) {
-      moveDir = camDir(input.move);
-      speed = (p.state === 'block' ? 2.2 : 5.2) * Math.min(1, input.move.length() * 1.3);
-      moveCircle(grid, p.pos, moveDir.x * speed * dt, moveDir.z * speed * dt, p.r);
-      if (p.state !== 'block') {
-        let d = Math.atan2(moveDir.x, moveDir.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d));
-        p.face += d * Math.min(1, 14 * dt);
+    if (p.state === 'hurt' && p.t > 0.4) p.state = 'move';
+    if (p.state === 'hurt') { /* 맞는 동안은 움직일 수 없다 */ }
+    else {
+      const blocking = input.block;
+      if (blocking && p.state !== 'block') { p.state = 'block'; p.blockT = 0; }
+      if (!blocking && p.state === 'block') p.state = 'move';
+      if (p.state === 'block') p.blockT += dt;
+      if (input.attackPressed || (input.attack && p.state !== 'block')) startAttack(0);
+      else if (wantMove) {
+        const moveDir = camDir(input.move);
+        speed = (p.state === 'block' ? 2.2 : 5.2) * Math.min(1, input.move.length() * 1.3);
+        moveCircle(grid, p.pos, moveDir.x * speed * dt, moveDir.z * speed * dt, p.r);
+        if (p.state !== 'block') {
+          let d = Math.atan2(moveDir.x, moveDir.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d));
+          p.face += d * Math.min(1, 14 * dt);
+        }
       }
-    }
-    if (p.state === 'block') {
-      let best = null, bd = 7;
-      for (const e of enemies) { if (e.state === 'dead') continue; const d = e.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = e; } }
-      if (best) { const to = best.pos.clone().sub(p.pos); let d = Math.atan2(to.x, to.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 10 * dt); }
+      if (p.state === 'block') {
+        let best = null, bd = 7;
+        for (const e of enemies) { if (e.state === 'dead') continue; const d = e.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = e; } }
+        if (best) { const to = best.pos.clone().sub(p.pos); let d = Math.atan2(to.x, to.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 10 * dt); }
+      }
+      // 동작 고르기
+      if (p.state === 'block') knight.base('block_idle');
+      else if (state_is_move(p)) knight.base(speed < 0.3 ? 'idle' : speed < 3.2 ? 'walk' : 'run', speed < 0.3 ? 1 : speed < 3.2 ? 1.5 : 1.15);
     }
   }
   input.attackPressed = false;
 
-  // 자세
-  p.walkPhase += dt * speed * 1.9;
-  const walking = speed > 0.3;
-  const swing = walking ? Math.sin(p.walkPhase) : 0;
-  pz.leg = THREE.MathUtils.lerp(pz.leg, swing * 0.42, Math.min(1, dt * 18));
-  pz.armR.copy(pose.armR); pz.blade.copy(pose.blade);
-  if (p.state !== 'attack') {
-    pz.armR.add(new THREE.Vector3(0, 0, swing * -0.25)).normalize();
-  }
-  if (p.state === 'block') {
-    pz.armL.lerp(V(0.35, -0.05, 1), Math.min(1, dt * 25)).normalize();
-    pz.shieldFace.lerp(V(-0.1, 0, 1), Math.min(1, dt * 25)).normalize();
-  } else {
-    pz.armL.lerp(V(0.25, -1, 0.1 + swing * 0.25), Math.min(1, dt * 14)).normalize();
-    pz.shieldFace.lerp(V(1, 0, 0.35), Math.min(1, dt * 14)).normalize();
-  }
-  knight.apply();
   knight.root.rotation.y = p.face;
-  knight.body.rotation.set(lean + roll + (walking ? 0.08 : 0), pose.yaw, 0);
-  knight.body.position.y = KNIGHT_HEIGHT / 2 + (walking ? Math.abs(Math.cos(p.walkPhase)) * 0.05 : 0) - (p.state === 'roll' ? Math.sin(Math.min(1, p.t / 0.5) * Math.PI) * 0.5 : 0);
+  knight.body.rotation.set(roll, 0, 0);
+  knight.body.position.y = KNIGHT_HEIGHT / 2 - (p.state === 'roll' ? Math.sin(Math.min(1, p.t / 0.5) * Math.PI) * 0.35 : 0);
   knight.flash(new THREE.Color(1, 0.1, 0.05), p.hurtT > 0 ? p.hurtT * 3 : 0);
 }
+const state_is_move = p => p.state === 'move';
 
 function playerDie() {
-  player.state = 'dead'; knight.body.rotation.x = -1.4; knight.body.position.y = 0.35;
-  setTimeout(() => { $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden'); }, 900);
+  player.state = 'dead'; knight.body.rotation.set(0, 0, 0); knight.body.position.y = KNIGHT_HEIGHT / 2; knight.play('death', { fade: 0.1, ts: 1, once: true });
+  setTimeout(() => { $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden'); }, 1800);
 }
-$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.state = 'move'; buildFloor(1); });
+$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.state = 'move'; knight.play('idle'); buildFloor(1); });
 
 // ---------- 층 만들기 ----------
 let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
@@ -587,7 +552,7 @@ function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
   elapsed += dt;
-  updatePlayer(dt);
+  updatePlayer(dt); knight.update(dt);
   enemies = enemies.filter(e => e.update(dt));
   updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
   for (let i = fx.length - 1; i >= 0; i--) if (!fx[i].update(dt)) fx.splice(i, 1);

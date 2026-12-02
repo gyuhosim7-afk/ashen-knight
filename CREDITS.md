@@ -16,3 +16,4 @@
 
 ## 바닥·벽 재질
 - Monastery Stone Floor, Castle Wall Slates — Poly Haven (polyhaven.com), CC0
+- 주인공 기사 동작: Mixamo (mixamo.com, Adobe) — Pro Sword And Shield Pack
