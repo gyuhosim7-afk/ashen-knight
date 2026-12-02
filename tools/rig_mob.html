@@ -1,0 +1,106 @@
+<!doctype html><html><head><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"/tools/node_modules/three/build/three.module.js","three/addons/":"/tools/node_modules/three/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
+const P = new URLSearchParams(location.search);
+const gl = new GLTFLoader(); gl.setMeshoptDecoder(MeshoptDecoder);
+const hero = await gl.loadAsync('/repo_root/assets/models/hero_knight.glb');
+const mobG = await gl.loadAsync('/repo_root/assets/models/' + P.get('mob'));
+const KEEP = (P.get('clips') || 'idle,walk,run,slash,attack_3,impact_2,death').split(',');
+
+// ---- 기사 뼈대 복제 ----
+const rig = SU.clone(hero.scene);
+rig.updateMatrixWorld(true);
+let sm0; rig.traverse(o => { if (o.isSkinnedMesh) sm0 = o; });
+const bones = sm0.skeleton.bones; const byName = {}; bones.forEach(b => byName[b.name.replace('mixamorig', '')] = b);
+const W0 = {}, Q0 = {};
+for (const b of bones) { W0[b.name] = b.getWorldPosition(new THREE.Vector3()); Q0[b.name] = b.getWorldQuaternion(new THREE.Quaternion()); }
+
+// ---- 몹 모양을 1.8m로 맞춰서 월드 좌표로 굽기 ----
+let mobMesh; mobG.scene.traverse(o => { if (o.isMesh && !mobMesh) mobMesh = o; });
+mobG.scene.updateMatrixWorld(true);
+const geo = mobMesh.geometry.clone();
+for (const k of ['position', 'normal', 'uv']) { const a = geo.attributes[k]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) { f[i * a.itemSize] = a.getX(i); f[i * a.itemSize + 1] = a.getY(i); if (a.itemSize > 2) f[i * a.itemSize + 2] = a.getZ(i); } geo.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); }
+geo.applyMatrix4(mobMesh.matrixWorld);
+geo.computeBoundingBox(); let bb = geo.boundingBox;
+const H = 1.8, sc = H / (bb.max.y - bb.min.y);
+geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, 0); geo.scale(sc, sc, sc);
+const pos = geo.attributes.position; const N = pos.count;
+const V = []; for (let i = 0; i < N; i++) V.push(new THREE.Vector3().fromBufferAttribute(pos, i));
+// z 중심(몸통 높이대)
+const zs = V.filter(v => v.y > 0.55 * H && v.y < 0.75 * H).map(v => v.z); const zcMob = zs.reduce((a, b) => a + b, 0) / zs.length;
+// 팔 높이와 폭: 몸 바깥쪽 정점
+let span = 0; for (const v of V) span = Math.max(span, Math.abs(v.x));
+const arm = V.filter(v => Math.abs(v.x) > span * 0.55).map(v => v.y).sort((a, b) => a - b);
+let armY = arm.length ? arm[arm.length >> 1] : 0.75 * H;
+armY = THREE.MathUtils.clamp(armY, 0.62 * H, 0.86 * H);
+// 사타구니 높이: 가운데 x≈0 에 정점이 처음 생기는 높이
+let hipsY = 0.53 * H;
+{ const cen = V.filter(v => Math.abs(v.x) < 0.03 * H && v.y > 0.25 * H && v.y < 0.7 * H).map(v => v.y).sort((a, b) => a - b); if (cen.length > 20) hipsY = THREE.MathUtils.clamp(cen[Math.floor(cen.length * 0.05)], 0.38 * H, 0.58 * H); }
+
+// ---- 기사 뼈대 -> 몹 뼈대 위치 ----
+const hb = new THREE.Box3(); { const g = sm0.geometry; g.computeBoundingBox(); hb.copy(g.boundingBox); }
+let hSpan = 0; { const a = sm0.geometry.attributes.position; for (let i = 0; i < a.count; i++) hSpan = Math.max(hSpan, Math.abs(a.getX(i))); }
+const hArmY = W0['mixamorigLeftArm'].y, hHipsY = W0['mixamorigHips'].y * 0.96, hZc = 0.035;
+const sx = span / hSpan;
+const mapY = y => {
+  if (y <= hHipsY) return y / hHipsY * hipsY;
+  if (y <= hArmY) return hipsY + (y - hHipsY) / (hArmY - hHipsY) * (armY - hipsY);
+  return armY + (y - hArmY) / (H - hArmY) * (H - armY);
+};
+const W1 = {};
+for (const b of bones) { const p = W0[b.name]; W1[b.name] = new THREE.Vector3(p.x * sx, mapY(p.y), p.z - hZc + zcMob);
+  if (/Shoulder|Arm|Hand/.test(b.name)) W1[b.name].y = mapY(p.y) ; }
+// 팔은 일직선(T자) 유지: 같은 높이
+for (const side of ['Left', 'Right']) for (const n of Object.keys(W1)) if (n.startsWith('mixamorig' + side) && /Arm|Hand/.test(n) && !/UpLeg/.test(n)) W1[n].y = armY;
+for (const b of bones) {
+  const parent = b.parent && b.parent.isBone ? b.parent : null;
+  if (parent) { const d = W1[b.name].clone().sub(W1[parent.name]); d.applyQuaternion(Q0[parent.name].clone().invert()); b.position.copy(d); }
+  else b.position.copy(W1[b.name]);
+}
+rig.updateMatrixWorld(true);
+
+// ---- 가중치: 가장 가까운 뼈 3개에 거리 반비례 ----
+const seg = [];
+const add = (a, b, owner) => { const A = W1['mixamorig' + a], B = W1['mixamorig' + b]; if (A && B) seg.push({ a: A, b: B, bone: bones.indexOf(byName[owner || a]) }); };
+add('Hips', 'Spine'); add('Spine', 'Spine1'); add('Spine1', 'Spine2'); add('Spine2', 'Neck'); add('Neck', 'Head'); add('Head', 'HeadTop_End');
+for (const s of ['Left', 'Right']) {
+  add(s + 'Shoulder', s + 'Arm'); add(s + 'Arm', s + 'ForeArm'); add(s + 'ForeArm', s + 'Hand');
+  add(s + 'Hand', s + 'HandMiddle4'); add(s + 'UpLeg', s + 'Leg'); add(s + 'Leg', s + 'Foot'); add(s + 'Foot', s + 'ToeBase'); add(s + 'ToeBase', s + 'Toe_End');
+}
+{ const m = W1.mixamorigLeftUpLeg.clone().add(W1.mixamorigRightUpLeg).multiplyScalar(0.5); seg.push({ a: W1.mixamorigHips, b: m, bone: bones.indexOf(byName.Hips) }); }
+const ab = new THREE.Vector3(), ap = new THREE.Vector3(), q = new THREE.Vector3();
+const dseg = (p, s) => { ab.copy(s.b).sub(s.a); const l2 = ab.lengthSq() || 1e-9; let t = ap.copy(p).sub(s.a).dot(ab) / l2; t = Math.max(0, Math.min(1, t)); q.copy(s.a).addScaledVector(ab, t); return p.distanceTo(q); };
+const skinIndex = new Uint16Array(N * 4), skinWeight = new Float32Array(N * 4);
+for (let i = 0; i < N; i++) {
+  const per = new Map();
+  for (const s of seg) { const d = dseg(V[i], s); const cur = per.get(s.bone); if (cur === undefined || d < cur) per.set(s.bone, d); }
+  const arr = [...per.entries()].sort((a, b) => a[1] - b[1]).slice(0, 3);
+  const d0 = arr[0][1]; let sum = 0; const w = arr.map(([, d]) => { const x = Math.pow(Math.max(d0, 0.01) / Math.max(d, 0.01), 4); sum += x; return x; });
+  arr.forEach(([bi], k) => { skinIndex[i * 4 + k] = bi; skinWeight[i * 4 + k] = w[k] / sum; });
+}
+geo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+geo.deleteAttribute('normal'); geo.computeVertexNormals();
+
+// ---- 몹 스킨드메시로 교체 ----
+const mat = mobMesh.material.clone();
+const sm = new THREE.SkinnedMesh(geo, mat); sm.name = 'mob'; sm.frustumCulled = false;
+const parent = sm0.parent; parent.remove(sm0); parent.add(sm);
+const skel = new THREE.Skeleton(bones); skel.calculateInverses(); sm.bind(skel, new THREE.Matrix4());
+
+// ---- 동작: 엉덩이 높이 비율 맞추기 ----
+const ratio = W1.mixamorigHips.y / W0.mixamorigHips.y;
+const clips = hero.animations.filter(c => KEEP.includes(c.name)).map(c => {
+  const n = c.clone();
+  for (const t of n.tracks) if (t.name === 'mixamorigHips.position') { const v = t.values; for (let i = 0; i < v.length; i += 3) { v[i] = W1.mixamorigHips.x; v[i + 1] *= ratio; v[i + 2] = W1.mixamorigHips.z; } }
+  return n;
+});
+const wrap = new THREE.Group(); wrap.name = 'Mob'; wrap.add(rig);
+const out = await new Promise((res, rej) => new GLTFExporter().parse(wrap, res, rej, { binary: true, animations: clips, onlyVisible: false }));
+const u8 = new Uint8Array(out); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+window.GLB = btoa(s); window.INFO = { sx: +sx.toFixed(2), armY: +armY.toFixed(2), hipsY: +hipsY.toFixed(2), span: +span.toFixed(2), ratio: +ratio.toFixed(2), clips: clips.map(c => c.name) }; window.DONE = true;
+</script></body></html>

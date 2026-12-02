@@ -101,3 +101,12 @@
 - 조작: PC는 WASD, 클릭/J 베기, 우클릭/K 막기, Space 구르기. 모바일은 왼쪽 화면 드래그 + 오른쪽 버튼.
 - 몹 4종(썩은 보행자, 해골 군단병, 황혼 늑대, 재 임프)은 뼈대 없이 코드로 흔들어요.
 - 바닥·벽은 Poly Haven CC0 재질(`assets/textures/`).
+
+## 몹 뼈대 자동으로 넣기 (Mixamo 없이)
+- 사람 모양(T자 자세) 몹은 **기사 뼈대와 동작을 몹 크기에 맞춰 입히는** 방식으로 뼈대를 넣어요. Mixamo에 올릴 필요가 없어요.
+  - `tools/rig_mob.html`: 몹 glb 하나를 받아 기사 뼈대 위치를 몹 몸에 맞추고, 가까운 뼈 3개에 거리 반비례로 가중치를 줘요. 동작(`idle, walk, run, slash, attack_3, impact_2, death`)은 기사 것을 그대로 쓰고 엉덩이 높이만 비율로 맞춰요.
+  - 쓰는 법: 저장소 루트를 웹 서버로 열고 `rig_mob.html?mob=파일이름.glb`를 브라우저로 열면 `window.GLB`(base64)가 나와요. `tools/save_glb_from_page.js`가 Playwright로 이를 파일로 저장해요. 그다음 `gltf-transform`으로 resample, prune, jpeg, meshopt 순서로 줄여요.
+  - 경로(`/repo_root/assets/models/`, `/tools/node_modules/three`)는 만든 환경 기준이라 필요하면 고치세요.
+- 만든 것: `rig_undead_rotwalker`, `rig_undead_ossuary-legionary`, `rig_cryptids_gloamwolf`, `rig_inferno_ash-imp` (각 1~1.4MB, 키 1.8m). 게임의 `Enemy`가 이 동작을 써요. 공격은 `slash`를 쓰고 타격 순간(동작 0.58초)을 `wind` 시간에 맞춰요.
+- 망토·날개가 큰 몹(천사, 뱀파이어, 네크로맨서 등)은 자동 가중치가 어색할 수 있어요. 그때만 Mixamo로 하고, 올릴 파일은 이렇게 만들어요: 용접한 glb를 OBJ+MTL+jpg로 바꿔 zip(키 1.8m).
+- 사람 모양이 아닌 몹(늑대형, 두꺼비, 폭탄, 박쥐, 까마귀, 해파리, 나방, 가오리, 풍뎅이, 스마우그)은 코드로 흔들어요.

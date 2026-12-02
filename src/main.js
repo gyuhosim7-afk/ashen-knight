@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Knight, KNIGHT_HEIGHT } from './knight.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL } from './dungeon.js';
 
@@ -53,10 +54,10 @@ function glowSprite(tex, size, color = 0xffffff) {
 
 // ---------- 모델 불러오기 ----------
 const ENEMY_TYPES = {
-  rotwalker: { file: 'undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.6 },
-  legion: { file: 'undead_ossuary-legionary.glb', name: '해골 군단병', h: 1.95, hp: 70, dmg: 13, speed: 2.3, range: 2.0, r: 0.5, cd: 1.7, wind: 0.55 },
-  wolf: { file: 'cryptids_gloamwolf.glb', name: '황혼 늑대', h: 1.6, hp: 30, dmg: 7, speed: 4.4, range: 1.6, r: 0.45, cd: 1.1, wind: 0.4 },
-  imp: { file: 'inferno_ash-imp.glb', name: '재 임프', h: 1.2, hp: 26, dmg: 10, speed: 2.8, range: 9, r: 0.4, cd: 2.4, wind: 0.6, ranged: true },
+  rotwalker: { file: 'rig_undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.6 },
+  legion: { file: 'rig_undead_ossuary-legionary.glb', name: '해골 군단병', h: 1.95, hp: 70, dmg: 13, speed: 2.3, range: 2.0, r: 0.5, cd: 1.7, wind: 0.55 },
+  wolf: { file: 'rig_cryptids_gloamwolf.glb', name: '황혼 늑대', h: 1.6, hp: 30, dmg: 7, speed: 4.4, range: 1.6, r: 0.45, cd: 1.1, wind: 0.4 },
+  imp: { file: 'rig_inferno_ash-imp.glb', name: '재 임프', h: 1.2, hp: 26, dmg: 10, speed: 2.8, range: 9, r: 0.4, cd: 2.4, wind: 0.6, ranged: true },
 };
 const PROPS = [
   ['prop_ones-before_mountain-of-bones.glb', 1.6], ['prop_ones-before_shattered-knight.glb', 1.0],
@@ -217,7 +218,15 @@ class Enemy {
     this.dmg = Math.round(T.dmg * (1 + 0.2 * (level - 1)));
     this.root = new THREE.Group(); this.root.position.copy(pos); this.root.rotation.y = Math.random() * 6.28;
     this.body = new THREE.Group(); this.root.add(this.body);
-    const m = M[T.file].clone(); m.scale.setScalar(T.h);
+    this.rigged = A[T.file] && A[T.file].length > 0;
+    const m = this.rigged ? SkeletonUtils.clone(M[T.file]) : M[T.file].clone();
+    m.scale.setScalar(this.rigged ? T.h / 1.8 : T.h);   // 뼈대 몹은 1.8m, 옛 몹은 1.0m 기준
+    if (this.rigged) {
+      m.traverse(o => { if (o.isSkinnedMesh) o.frustumCulled = false; });
+      this.mixer = new THREE.AnimationMixer(m); this.actions = {};
+      for (const c of A[T.file]) this.actions[c.name] = this.mixer.clipAction(c);
+      this.cur = null; this.curName = '';
+    }
     this.mats = [];
     m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); this.mats.push(o.material); } });
     this.body.add(m); this.root.add(blob(T.h * 0.75));
@@ -227,17 +236,25 @@ class Enemy {
     this.bar = document.createElement('div'); this.bar.className = 'ebar hidden'; this.bar.innerHTML = '<div></div>'; labels.appendChild(this.bar);
   }
   get pos() { return this.root.position; }
+  play(name, { fade = 0.15, ts = 1, once = false } = {}) {
+    if (!this.rigged) return; const a = this.actions[name]; if (!a) return;
+    if (this.curName === name && !once) { a.setEffectiveTimeScale(ts); return; }
+    a.reset(); a.enabled = true; a.setEffectiveTimeScale(ts); a.setEffectiveWeight(1);
+    a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = true;
+    if (this.cur && this.cur !== a) a.crossFadeFrom(this.cur, fade, false);
+    a.play(); this.cur = a; this.curName = name;
+  }
   hurt(dmg, from, heavy) {
     if (this.state === 'dead') return;
     this.hp -= dmg; this.aggro = true; this.flashT = 0.15;
     const dir = this.pos.clone().sub(from).setY(0).normalize();
     this.vel.addScaledVector(dir, heavy ? 9 : 4);
-    if (heavy || this.state === 'windup' && Math.random() < 0.3) { this.state = 'stagger'; this.t = 0; }
+    if (heavy || this.state === 'windup' && Math.random() < 0.3) { this.state = 'stagger'; this.t = 0; this.play('impact_2', { fade: 0.06, ts: 1.8, once: true }); }
     this.bar.classList.remove('hidden');
     if (this.hp <= 0) this.die();
   }
   die() {
-    this.state = 'dead'; this.t = 0; kills++; floorKills++; this.bar.remove(); updateHud();
+    this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
     if (Math.random() < 0.3) spawnPickup(this.pos.clone());
     if (!portalOpen && floorKills >= Math.ceil(floorEnemyCount * 0.6)) { portalOpen = true; message('붉은 문이 열렸다'); }
   }
@@ -245,10 +262,13 @@ class Enemy {
   update(dt) {
     const T = this.T, p = this.pos; this.t += dt;
     if (this.state === 'dead') {
-      const k = Math.min(1, this.t / 0.45);
-      this.body.rotation.x = -k * Math.PI / 2 * 0.95; this.body.position.y = k * 0.2;
-      if (this.t > 1.2) this.body.position.y = -(this.t - 1.2) * 1.2;
-      if (this.t > 2.4) { scene.remove(this.root); return false; }
+      if (this.rigged) { this.mixer.update(dt); if (this.t > 2.0) this.body.position.y = -(this.t - 2.0) * 0.8; }
+      else {
+        const k = Math.min(1, this.t / 0.45);
+        this.body.rotation.x = -k * Math.PI / 2 * 0.95; this.body.position.y = k * 0.2;
+        if (this.t > 1.2) this.body.position.y = -(this.t - 1.2) * 1.2;
+      }
+      if (this.t > (this.rigged ? 3.2 : 2.4)) { scene.remove(this.root); return false; }
       this.setFlash(0, 0, 0); return true;
     }
     // 밀려남
@@ -259,12 +279,13 @@ class Enemy {
     let moving = false; const face = Math.atan2(to.x, to.z);
     const turn = (rate) => { let d = face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * Math.min(1, rate * dt); };
     let lean = 0, lunge = 0, glow = 0;
+    const wasState = this.state;
     if (this.state === 'stagger') { lean = -0.3 * (1 - this.t / 0.4); if (this.t > 0.4) this.state = 'idle'; }
     else if (this.state === 'stun') { lean = -0.25; this.root.rotation.z = Math.sin(this.t * 14) * 0.08; if (this.t > 1.3) { this.state = 'idle'; this.root.rotation.z = 0; } }
     else if (this.state === 'windup') {
       turn(T.ranged ? 8 : 3); const k = this.t / T.wind; lean = -0.35 * k; glow = 0.5 + 0.5 * Math.sin(this.t * 30);
       if (this.t >= T.wind) {
-        this.state = 'strike'; this.t = 0;
+        this.state = 'strike'; this.t = 0; this.striking = true;
         if (T.ranged) shootFire(this); else if (player.hp > 0) {
           const f = new THREE.Vector3(Math.sin(this.root.rotation.y), 0, Math.cos(this.root.rotation.y));
           if (dist < T.range + 0.7 && f.dot(to) > 0.35) hitPlayer(this.dmg, this);
@@ -282,7 +303,7 @@ class Enemy {
         moving = true;
         moveCircle(grid, p, to.x * T.speed * want * dt, to.z * T.speed * want * dt, T.r);
       }
-      if (this.cd <= 0 && dist < T.range) { this.state = 'windup'; this.t = 0; }
+      if (this.cd <= 0 && dist < T.range) { this.state = 'windup'; this.t = 0; this.play('slash', { fade: 0.1, ts: 0.58 / T.wind, once: true }); }
     }
     // 서로 밀어내기
     for (const o of enemies) {
@@ -290,11 +311,19 @@ class Enemy {
       const dx = p.x - o.pos.x, dz = p.z - o.pos.z, d = Math.hypot(dx, dz), min = T.r + o.T.r;
       if (d < min && d > 0.001) moveCircle(grid, p, dx / d * (min - d) * 0.5, dz / d * (min - d) * 0.5, T.r);
     }
-    // 걷는 흔들림
-    if (moving) this.phase += dt * T.speed * 3.2;
-    const bob = moving ? Math.abs(Math.sin(this.phase)) * 0.07 : 0;
-    this.body.position.set(0, bob, lunge);
-    this.body.rotation.set(lean, 0, moving ? Math.sin(this.phase) * 0.07 : 0);
+    if (this.rigged) {
+      if (this.state === 'idle') this.play(moving ? (T.speed > 3 ? 'run' : 'walk') : 'idle', { ts: moving ? Math.max(0.7, T.speed / 2.2) : 1 });
+      else if (this.state === 'stun') this.play('idle', { ts: 0.4 });
+      else if (this.state === 'strike' && !T.ranged) { /* 베기 동작을 끝까지 */ }
+      this.mixer.update(dt);
+      this.body.position.set(0, 0, 0); this.body.rotation.set(0, 0, 0);
+    } else {
+      // 걷는 흔들림
+      if (moving) this.phase += dt * T.speed * 3.2;
+      const bob = moving ? Math.abs(Math.sin(this.phase)) * 0.07 : 0;
+      this.body.position.set(0, bob, lunge);
+      this.body.rotation.set(lean, 0, moving ? Math.sin(this.phase) * 0.07 : 0);
+    }
     // 번쩍임
     if (this.flashT > 0) { this.flashT -= dt; this.setFlash(0.55 * this.flashT / 0.15, 0.06 * this.flashT / 0.15, 0.01); }
     else if (glow) this.setFlash(0.6 * glow, 0.05 * glow, 0); else this.setFlash(0, 0, 0);
