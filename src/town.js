@@ -4,6 +4,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Save } from './core/save.js';
 import { isValidItem, computeStats, itemTitle, baseOf, SLOTS } from './data/items.js';
 import { resolveExperience } from './new/leveling.mjs';
+import { startAutoUpdate } from './new/auto-update.mjs';
 
 // 던전과 마을이 같은 브라우저 저장 데이터를 사용한다.
 Save.isItem = isValidItem;
@@ -26,6 +27,15 @@ function renderSharedProfile(){
  }
 }
 renderSharedProfile();
+
+// 시작 장소가 마을이므로 업데이트 확인과 안전한 자동 적용도 마을에서 처리한다.
+const updateNotice = document.querySelector('#updateNotice');
+startAutoUpdate({
+ safeToReload: () => true,
+ beforeReload: () => Save.flush(),
+ onAvailable: version => { if(updateNotice){updateNotice.textContent=`업데이트 ${version} 적용 준비 중…`;updateNotice.style.display='block';} },
+ onApplying: () => { if(updateNotice){updateNotice.textContent='새 버전을 적용하고 있어요…';updateNotice.style.display='block';} }
+});
 
 const canvas=document.querySelector('#town'), loadText=document.querySelector('#loadText');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
