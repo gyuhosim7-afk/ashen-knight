@@ -1,5 +1,5 @@
 // 새 버전을 감지하고 안전한 시점에 페이지를 자동으로 다시 연다.
-export const CURRENT_APP_VERSION = '2026.12.03.4';
+export const CURRENT_APP_VERSION = '2026.12.03.5';
 
 export function isNewerVersion(remoteVersion, currentVersion = CURRENT_APP_VERSION) {
   const parse = value => {
@@ -31,13 +31,13 @@ export function startAutoUpdate({
     return { check: async () => false, tryApply: () => false, stop: () => {}, get pending() { return false; } };
   }
 
-  let pending = false, stopped = false, reloadTimer = null;
+  let pending = false, stopped = false, reloadTimer = null, reloadTarget = null;
   const applyIfSafe = () => {
     if (stopped || !pending || !safeToReload()) return false;
     stopped = true;
     beforeReload();
     onApplying();
-    reloadTimer = windowRef.setTimeout(() => windowRef.location.reload(), reloadDelayMs);
+    reloadTimer = windowRef.setTimeout(() => { if (reloadTarget) windowRef.location.href = reloadTarget; else windowRef.location.reload(); }, reloadDelayMs);
     return true;
   };
   const check = async () => {
@@ -65,6 +65,7 @@ export function startAutoUpdate({
   return {
     check,
     tryApply: applyIfSafe,
+    setReloadTarget(url) { reloadTarget = url || null; },
     stop() {
       stopped = true;
       windowRef.clearInterval(timer);
