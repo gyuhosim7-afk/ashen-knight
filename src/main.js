@@ -6,6 +6,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Knight, KNIGHT_HEIGHT, mountSword } from './knight.js';
 import { Inv } from './items/inventory.js';
 import { Loot } from './items/loot.js';
+import { sfx } from './core/sfx.js';
 import { baseOf } from './data/items.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders, cut } from './dungeon.js';
 
@@ -746,7 +747,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-Loot.init({ scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
+Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;
 buildFloor(1);

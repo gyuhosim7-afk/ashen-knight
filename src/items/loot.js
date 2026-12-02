@@ -36,11 +36,12 @@ export const Loot = {
   },
 
   // ---- 금화 ----
-  dropGold(pos, amount) {
+  dropGold(pos, amount, kind = 'gold') {
     const p = this.spot(pos, 1.2);
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.coinTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    s.scale.setScalar(0.45); s.position.copy(p).setY(0.3); this.ctx.scene.add(s);
-    this.golds.push({ obj: s, amount, t: 0, vy: 2.5 });
+    const tint = kind === 'enh' ? 0x7fc0ff : kind === 'prot' ? 0x6fffa0 : 0xffffff;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.coinTex, color: tint, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    s.scale.setScalar(kind === 'gold' ? 0.45 : 0.7); s.position.copy(p).setY(0.3); this.ctx.scene.add(s);
+    this.golds.push({ obj: s, amount, kind, t: 0, vy: 2.5 });
   },
 
   // ---- 아이템 ----
@@ -83,6 +84,8 @@ export const Loot = {
     const st = this.ctx.stats(), floor = this.ctx.getFloor(), pos = enemy.pos;
     const big = enemy.maxHp >= 95 ? 2.2 : 1;
     if (Math.random() < 0.7) this.dropGold(pos, Math.max(1, Math.round(rint(2, 6) * (0.8 + floor * 0.35) * big * (1 + st.goldf / 100))));
+    if (Math.random() < 0.07 * big) this.dropGold(pos, 1, 'enh');
+    if (Math.random() < 0.012 * big) this.dropGold(pos, 1, 'prot');
     if (Math.random() < 0.13 * big * (1 + st.itemf / 100)) this.dropItem(pos, rollItem({ floor, rarity: rollRarity('mob', floor, st.itemf) }));
   },
 
@@ -99,6 +102,7 @@ export const Loot = {
     const floor = this.ctx.getFloor(), st = this.ctx.stats();
     const n = 1 + (Math.random() < 0.35 ? 1 : 0);
     for (let i = 0; i < n; i++) this.dropItem(c.pos, rollItem({ floor, rarity: rollRarity('chest', floor, st.itemf), src: 'chest' }), 1.6);
+    this.dropGold(c.pos, 1, 'enh'); if (Math.random() < 0.45) this.dropGold(c.pos, 1, 'enh'); if (Math.random() < 0.18) this.dropGold(c.pos, 1, 'prot');
     for (let i = 0; i < 4; i++) this.dropGold(c.pos, Math.round(rint(4, 10) * (0.8 + floor * 0.4) * (1 + st.goldf / 100)));
     this.ctx.spark(c.pos.clone().setY(0.6), 0xffd060, 2.6);
     c.obj.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(0.45); } });
@@ -131,7 +135,11 @@ export const Loot = {
       if (g.vy) { g.obj.position.y += g.vy * dt; g.vy -= 12 * dt; if (g.obj.position.y < 0.3) { g.obj.position.y = 0.3; g.vy = 0; } }
       const dx = pp.x - g.obj.position.x, dz = pp.z - g.obj.position.z, d = Math.hypot(dx, dz);
       if (d < 3.2 && g.t > 0.4) { const sp = 9 * dt / Math.max(d, 0.01); g.obj.position.x += dx * Math.min(1, sp); g.obj.position.z += dz * Math.min(1, sp); }
-      if (d < 0.7 && g.t > 0.4) { this.ctx.Inv.addGold(g.amount); this.ctx.floatText(pp, `+${g.amount} 금화`, 'info'); this.ctx.scene.remove(g.obj); this.golds.splice(i, 1); }
+      if (d < 0.7 && g.t > 0.4) {
+        if (g.kind === 'gold') { this.ctx.Inv.addGold(g.amount); this.ctx.floatText(pp, `+${g.amount} 금화`, 'info'); this.ctx.sfx?.coin(); }
+        else { this.ctx.Inv.addScroll(g.kind, g.amount); const nm = g.kind === 'enh' ? '강화 주문서' : '보호 주문서'; this.ctx.floatText(pp, `${nm} +1`, 'crit'); this.ctx.say(`${nm} 획득`, g.kind === 'enh' ? '#7fc0ff' : '#6fffa0'); this.ctx.sfx?.pick(); }
+        this.ctx.scene.remove(g.obj); this.golds.splice(i, 1);
+      }
     }
     const near = this.nearest(); this.prompt = near ? (near.kind === 'chest' ? '[F] 상자 열기' : `[F] ${itemTitle(near.e.item)}`) : null;
     const v = new THREE.Vector3();

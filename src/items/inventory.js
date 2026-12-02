@@ -1,12 +1,15 @@
 // 가방과 착용 화면(I키). 아이템 상태(금화, 가방, 장비)와 화면을 같이 다룬다.
 import { SLOTS, RARITY, describe, itemTitle, baseOf, computeStats, starterEquip, setNextId, nextId } from '../data/items.js';
 import { Save } from '../core/save.js';
+import { sfx } from '../core/sfx.js';
+import { MAX_UP, TABLE, cost, failText, tryEnhance, BONUS_PER_UP } from '../data/enhance.js';
 
 const BAG_SIZE = 30;
+export const iconOf = b => b.model ? 'assets/icons/' + b.model.replace('.glb', '.webp') : null;
 const $ = id => document.getElementById(id);
 
 export const Inv = {
-  gold: 0, bag: Array(BAG_SIZE).fill(null), equip: {}, stats: null,
+  gold: 0, scrolls: { enh: 0, prot: 0 }, bag: Array(BAG_SIZE).fill(null), equip: {}, stats: null, enhTarget: null,
   open: false, sel: null,
   onChange: () => {}, onDrop: () => {}, say: () => {}, onToggle: () => {},
 
@@ -14,7 +17,7 @@ export const Inv = {
     Object.assign(this, opts);
     const d = Save.load();
     if (d) {
-      this.gold = d.gold | 0;
+      this.gold = d.gold | 0; this.scrolls = { enh: 0, prot: 0, ...(d.scrolls || {}) };
       this.bag = (d.bag || []).concat(Array(BAG_SIZE)).slice(0, BAG_SIZE).map(x => x || null);
       this.equip = d.equip || {};
       setNextId(d.nextId || 1);
@@ -26,7 +29,8 @@ export const Inv = {
     this.render();
   },
 
-  save() { Save.set({ gold: this.gold, bag: this.bag, equip: this.equip, nextId: nextId() }); },
+  save() { Save.set({ gold: this.gold, scrolls: this.scrolls, bag: this.bag, equip: this.equip, nextId: nextId() }); },
+  addScroll(kind, n = 1) { this.scrolls[kind] += n; this.save(); this.renderGold(); if (this.enhTarget) this.renderEnh(); },
   recalc() { this.stats = computeStats(this.equip); this.onChange(this.stats); this.save(); this.render(); },
   bagFree() { return this.bag.findIndex(x => !x); },
 
@@ -69,11 +73,13 @@ export const Inv = {
   },
   buildDom() {
     const el = document.createElement('div'); el.id = 'inv'; el.className = 'hidden';
-    el.innerHTML = `<div class="invbox"><div class="invhead"><b>가방</b><span id="invGold"></span><button id="invClose">닫기 (I)</button></div>
+    el.innerHTML = `<div class="invbox"><div class="invhead"><b>가방</b><span id="invScrolls"></span><span id="invGold"></span><button id="invClose">닫기 (I)</button></div>
       <div class="invbody"><div class="invleft"><div id="invEquip"></div><div id="invStats"></div></div>
-      <div class="invright"><div id="invBag"></div><div id="invAct"></div><div class="invhelp">클릭: 선택 · 우클릭이나 더블클릭: 착용 · 장비 칸 클릭: 벗기</div></div></div></div><div id="tip" class="hidden"></div>`;
+      <div class="invright"><div id="invBag"></div><div id="invAct"></div><div class="invhelp">클릭: 선택 · 우클릭이나 더블클릭: 착용 · 장비 칸 클릭: 벗기, 장비 칸 우클릭: 강화</div></div></div></div><div id="enh" class="hidden"><div class="enhbox"><div id="enhItem"></div><div id="enhInfo"></div><label id="enhProt" class="hidden"><input type="checkbox" id="enhProtCk"> 보호 주문서 사용 (사라지는 것을 막아요)</label><div id="enhMsg"></div><div class="enhbtns"><button id="enhGo">강화하기</button><button id="enhClose">닫기</button></div></div></div><div id="tip" class="hidden"></div>`;
     document.body.appendChild(el);
     $('invClose').onclick = () => this.toggle(false);
+    $('enhClose').onclick = () => this.closeEnh();
+    $('enhGo').onclick = () => this.doEnhance();
     el.addEventListener('mousedown', e => e.stopPropagation());
     el.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => { const t = $('tip'); if (!t.classList.contains('hidden')) { t.style.left = Math.min(innerWidth - 260, e.clientX + 16) + 'px'; t.style.top = Math.min(innerHeight - t.offsetHeight - 8, e.clientY + 12) + 'px'; } });
@@ -81,7 +87,9 @@ export const Inv = {
   tip(it, compareTo) {
     const t = $('tip'); if (!it) { t.classList.add('hidden'); return; }
     const r = RARITY[it.rarity];
-    let h = `<div class="tt" style="color:${r.color}">${itemTitle(it)}</div><div class="tr" style="color:${r.color}">${r.name} ${SLOTS[it.slot].name}</div>`;
+    const ic = iconOf(baseOf(it));
+    let h = (ic ? `<img class="tipimg" src="${ic}" alt="" draggable="false">` : '') + `<div class="tt" style="color:${r.color}">${itemTitle(it)}</div><div class="tr" style="color:${r.color}">${r.name} ${SLOTS[it.slot].name}</div>`;
+    if (it.up) h += `<div class="tl enhl">강화 +${it.up} (기본 능력치 +${Math.round(it.up * BONUS_PER_UP * 100)}%)</div>`;
     for (const l of describe(it)) h += `<div class="tl ${l.c}">${l.t}</div>`;
     if (compareTo) {
       const ne = { ...this.equip, [it.slot]: it }; if (it.slot === 'weapon' && baseOf(it).twoHand) ne.shield = null;
@@ -92,7 +100,49 @@ export const Inv = {
     }
     t.innerHTML = h; t.classList.remove('hidden');
   },
-  renderGold() { const t = `금화 ${this.gold.toLocaleString()}`; const g = $('invGold'); if (g) g.textContent = t; const h = $('goldHud'); if (h) h.textContent = t; },
+  // ---------- 강화 ----------
+  enhItem() { const t = this.enhTarget; if (!t) return null; return t.slot ? this.equip[t.slot] : this.bag[t.bag]; },
+  openEnh(t) { this.enhTarget = t; this.busy = false; $('enhMsg').textContent = ''; $('enhMsg').className = ''; $('enhItem').className = ''; $('enh').classList.remove('hidden'); this.renderEnh(); },
+  closeEnh() { if (this.busy) return; this.enhTarget = null; $('enh').classList.add('hidden'); this.render(); },
+  renderEnh() {
+    const it = this.enhItem(); if (!it) { this.closeEnh(); return; }
+    const n = it.up + 1, r = RARITY[it.rarity];
+    $('enhItem').innerHTML = `<div class="enhcell">${this.cell(it)}</div><div class="enhname" style="color:${r.color}">${itemTitle(it)}</div>`;
+    const go = $('enhGo'), prot = $('enhProt');
+    if (n > MAX_UP) { $('enhInfo').innerHTML = '<b>최대 강화예요.</b>'; go.disabled = true; prot.classList.add('hidden'); return; }
+    const t = TABLE[n], c = cost(n), risk = t.fail === 'risk';
+    const lackGold = this.gold < c, lackScroll = this.scrolls.enh < 1;
+    $('enhInfo').innerHTML = `<div class="enhup">+${it.up} → <b>+${n}</b></div><div>성공 확률 <b>${t.rate}%</b> · ${failText(n)}</div>
+      <div class="${lackGold ? 'bad' : ''}">금화 ${c.toLocaleString()} (보유 ${this.gold.toLocaleString()})</div><div class="${lackScroll ? 'bad' : ''}">강화 주문서 1장 (보유 ${this.scrolls.enh})</div>`;
+    prot.classList.toggle('hidden', !risk);
+    if (risk) { $('enhProt').firstChild; $('enhProtCk').disabled = this.scrolls.prot < 1; if (this.scrolls.prot < 1) $('enhProtCk').checked = false; $('enhProt').title = `보호 주문서 ${this.scrolls.prot}장`; }
+    go.disabled = lackGold || lackScroll || this.busy;
+  },
+  doEnhance() {
+    const it = this.enhItem(); if (!it || this.busy) return;
+    const n = it.up + 1; if (n > MAX_UP) return;
+    const c = cost(n), risk = TABLE[n].fail === 'risk', useProt = risk && $('enhProtCk').checked && this.scrolls.prot > 0;
+    if (this.gold < c || this.scrolls.enh < 1) return;
+    this.busy = true; this.gold -= c; this.scrolls.enh -= 1; if (useProt) this.scrolls.prot -= 1;
+    const res = tryEnhance(it.up, useProt, this.rand || Math.random);
+    $('enhGo').disabled = true; $('enhMsg').textContent = '강화 중…'; $('enhMsg').className = ''; $('enhItem').className = 'charging'; sfx.charge();
+    this.renderGold();
+    setTimeout(() => {
+      const box = $('enhItem'), msg = $('enhMsg');
+      box.className = '';
+      if (res.result === 'success') { it.up = res.up; box.className = 'success'; msg.textContent = `성공! +${it.up}`; msg.className = 'ok'; sfx.success(); }
+      else if (res.result === 'fail') { box.className = 'fail'; msg.textContent = '실패… 그대로예요'; msg.className = 'no'; sfx.fail(); }
+      else if (res.result === 'down' || res.result === 'protected') { it.up = res.up; box.className = 'fail'; msg.textContent = res.result === 'protected' ? `실패… 보호 주문서가 아이템을 지켰어요 (+${it.up})` : `실패… +${it.up}로 내려갔어요`; msg.className = 'no'; sfx.fail(); }
+      else if (res.result === 'destroyed') {
+        box.className = 'destroyed'; msg.textContent = '아이템이 산산조각 났어요…'; msg.className = 'no'; sfx.destroy();
+        const t = this.enhTarget; if (t.slot) this.equip[t.slot] = null; else this.bag[t.bag] = null;
+        this.sel = null; this.enhTarget = null; this.busy = false; this.recalc();
+        setTimeout(() => { $('enh').classList.add('hidden'); this.render(); }, 1600); this.onEnhance?.(res, it); return;
+      }
+      this.busy = false; this.recalc(); this.renderEnh(); this.onEnhance?.(res, it);
+    }, 1100);
+  },
+  renderGold() { const t = `금화 ${this.gold.toLocaleString()}`; const sc = $('invScrolls'); if (sc) sc.textContent = `강화 주문서 ${this.scrolls.enh} · 보호 주문서 ${this.scrolls.prot}`; const g = $('invGold'); if (g) g.textContent = t; const h = $('goldHud'); if (h) h.textContent = t; },
   render() {
     if (!$('inv')) return;
     this.renderGold();
@@ -100,7 +150,7 @@ export const Inv = {
     for (const slot of ['helm', 'weapon', 'armor', 'shield', 'ring', 'amulet']) {
       const it = this.equip[slot]; const c = document.createElement('div'); c.className = `slot s-${slot}`;
       c.innerHTML = it ? this.cell(it) : `<span class="ph">${SLOTS[slot].icon}</span><i>${SLOTS[slot].name}</i>`;
-      if (it) { c.onmouseenter = () => this.tip(it); c.onmouseleave = () => this.tip(null); c.onclick = () => { this.tip(null); this.unequip(slot); }; }
+      if (it) { c.onmouseenter = () => this.tip(it); c.onmouseleave = () => this.tip(null); c.onclick = () => { this.tip(null); this.unequip(slot); }; c.oncontextmenu = e => { e.preventDefault(); this.tip(null); this.openEnh({ slot }); }; }
       eq.appendChild(c);
     }
     const bag = $('invBag'); bag.innerHTML = '';
@@ -118,8 +168,8 @@ export const Inv = {
     const act = $('invAct'); act.innerHTML = '';
     if (this.sel !== null && this.bag[this.sel]) {
       const i = this.sel;
-      act.innerHTML = `<button id="aEq">착용</button><button id="aDrop">버리기</button>`;
-      $('aEq').onclick = () => this.equipFromBag(i); $('aDrop').onclick = () => this.dropFromBag(i);
+      act.innerHTML = `<button id="aEq">착용</button><button id="aEnh">강화</button><button id="aDrop">버리기</button>`;
+      $('aEq').onclick = () => this.equipFromBag(i); $('aDrop').onclick = () => this.dropFromBag(i); $('aEnh').onclick = () => this.openEnh({ bag: i });
     }
     const s = this.stats;
     $('invStats').innerHTML = [
@@ -129,7 +179,8 @@ export const Inv = {
     ].map(([k, v]) => `<div class="st"><span>${k}</span><b>${v}</b></div>`).join('');
   },
   cell(it) {
-    const r = RARITY[it.rarity];
-    return `<div class="it" style="border-color:${r.color};color:${r.color}"><span>${SLOTS[it.slot].icon}</span>${it.up ? `<em>+${it.up}</em>` : ''}</div>`;
+    const r = RARITY[it.rarity], b = baseOf(it);
+    const inner = b.model ? `<img src="${iconOf(b)}" alt="" draggable="false">` : `<span>${SLOTS[it.slot].icon}</span>`;
+    return `<div class="it${it.up >= 7 ? ' up7' : it.up >= 4 ? ' up4' : ''}" style="border-color:${r.color};color:${r.color}">${inner}${it.up ? `<em>+${it.up}</em>` : ''}</div>`;
   },
 };
