@@ -179,11 +179,12 @@ function updateTrail(dt) {
 // ---------- 입력 ----------
 const keys = new Set();
 const SKILL_KEYS = { Digit1: 'spin-slash', Digit2: 'dash', Digit3: 'guard-stance' };
-const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, block: false, roll: false, skillRequest: null, mouse: null, mouseT: -9 };
+const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, block: false, roll: false, skillRequest: null, skillRequestAt: 0, mouse: null, mouseT: -9 };
+function queueSkill(skillId) { input.skillRequest = skillId; input.skillRequestAt = performance.now(); }
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'KeyJ' && !Inv.open) input.attackPressed = true;
-  if (!e.repeat && SKILL_KEYS[e.code] && !Inv.open) input.skillRequest = SKILL_KEYS[e.code];
+  if (!e.repeat && SKILL_KEYS[e.code] && !Inv.open) queueSkill(SKILL_KEYS[e.code]);
   if (e.code === 'KeyE') input.skill = true;
   if (e.code === 'KeyI') { Inv.toggle(); }
   if (e.code === 'KeyF' && !Inv.open) Loot.interact();
@@ -270,7 +271,14 @@ bindBtn('bSkill', () => { input.skill = true; });
 bindBtn('bPick', () => { Loot.interact(); });
 bindBtn('bBag', () => { Inv.toggle(); });
 for (const button of document.querySelectorAll('[data-skill]')) {
-  button.addEventListener('click', () => { if (!Inv.open) input.skillRequest = button.dataset.skill; });
+  button.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation(); button.dataset.pointerAt = String(Date.now());
+    if (!Inv.open) queueSkill(button.dataset.skill);
+  });
+  button.addEventListener('click', () => {
+    if (Date.now() - Number(button.dataset.pointerAt || 0) < 800) return;
+    if (!Inv.open) queueSkill(button.dataset.skill);
+  });
 }
 
 function readInput() {
@@ -301,6 +309,7 @@ const TWO_HAND = [
 let ATTACKS = ONE_HAND, handsMode = 'one';
 // 층 상태(여러 곳에서 쓰므로 위에서 먼저 선언)
 let beats = [], exitGuardsLeft = 0, exitBeam, grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
+let currentRooms = [], roomCheckpointSeed = 0, roomCheckpointIndex = -1;
 Inv.init({ say: t => message(t, 1.6), onChange: st => applyEquip(st), onDrop: it => { const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face)); Loot.dropItem(player.pos.clone().addScaledVector(f, 1.4), it, 0.6); },
   onToggle: open => { if (open) { input.mouseHeld = false; input.mouseBlock = false; } } });
 const _wb = baseOf(Inv.equip.weapon || { baseId: 'blade1' }), _sb = Inv.equip.shield ? baseOf(Inv.equip.shield) : null;
@@ -634,8 +643,12 @@ function startAttack(idx) {
 function startSkill(skillId) {
   const p = player, skill = SKILLS.find(s => s.id === skillId);
   if (!skill || (p.state !== 'move' && p.state !== 'block')) return false;
+  if (heroLevel < skill.unlockLevel) {
+    floatText(p.pos, `레벨 ${skill.unlockLevel}에 해금`, 'info');
+    return false;
+  }
   const cooldownRemaining = p.skillCooldowns[skillId] || 0;
-  if (!canUseSkill(skillId, { mana: p.mp, cooldownRemaining })) {
+  if (!canUseSkill(skillId, { mana: p.mp, cooldownRemaining, level: heroLevel })) {
     floatText(p.pos, cooldownRemaining > 0 ? `${Math.ceil(cooldownRemaining)}초 대기` : '마나 부족', 'info');
     return false;
   }
@@ -689,7 +702,13 @@ function updatePlayer(dt) {
   let roll = 0, speed = 0;
   const wantMove = input.move.lengthSq() > 0.02;
 
-  if (input.skillRequest) { startSkill(input.skillRequest); input.skillRequest = null; }
+  if (input.skillRequest) {
+    if (p.state === 'move' || p.state === 'block') {
+      startSkill(input.skillRequest); input.skillRequest = null;
+    } else if (performance.now() - input.skillRequestAt > 2500) {
+      input.skillRequest = null; floatText(p.pos, '동작 후 다시 스킬을 눌러 주세요', 'info');
+    }
+  }
 
   // 방패 치기(마나 25): 앞의 몹을 밀치고 1.3초 기절
   if (input.skill && (p.state === 'move' || p.state === 'block')) {
@@ -782,6 +801,7 @@ function updatePlayer(dt) {
 const state_is_move = p => p.state === 'move';
 
 function playerDie() {
+  input.skillRequest = null;
   { const lost = Math.floor(Inv.gold * 0.1); if (lost > 0) { Inv.gold -= lost; Inv.save(); Inv.renderGold(); message(`금화 ${lost}을 잃었다`, 2.5); } }
   player.state = 'dead'; knight.body.rotation.set(0, 0, 0); knight.body.position.y = KNIGHT_HEIGHT / 2; knight.play('death', { fade: 0.1, ts: 1, once: true });
   setTimeout(() => {
@@ -789,7 +809,7 @@ function playerDie() {
     if (autoUpdater) void autoUpdater.check().then(() => autoUpdater.tryApply());
   }, 1800);
 }
-$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); buildFloor(1); });
+$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); buildFloor(Inv.checkpoint?.floor || 1); });
 
 // ---------- 층 만들기 ----------
 function clearFloor() {
@@ -814,14 +834,18 @@ const DECOR = [
 const DECOR_W = DECOR.flatMap(d => Array(d[4]).fill(d));
 function buildFloor(n) {
   clearFloor(); floor = n; Inv.noteFloor(n); floorKills = 0; portalOpen = false;
-  const d = generate(Date.now() ^ (n * 7919)); grid = d.grid; const r = d.rand;
+  const savedCheckpoint = Inv.checkpoint?.floor === n ? Inv.checkpoint : null;
+  roomCheckpointSeed = savedCheckpoint?.seed ?? ((Date.now() ^ (n * 7919)) >>> 0);
+  const d = generate(roomCheckpointSeed); grid = d.grid; const r = d.rand;
   const built = buildMeshes(d, M); level = built.group; scene.add(level);
   for (const tp of built.torches) { const f = glowSprite(fireTex, 1.1); f.position.copy(tp); level.add(f); braziers.push({ pos: f.position, s: f, ph: r() * 10 }); }
-  const rooms = d.rooms; beats = makeBeats(rooms.length, n, r);
+  const rooms = d.rooms; currentRooms = rooms; beats = makeBeats(rooms.length, n, r);
+  roomCheckpointIndex = savedCheckpoint && savedCheckpoint.roomIndex < rooms.length ? savedCheckpoint.roomIndex : 0;
   const last = rooms[rooms.length - 1], ep = toWorld(last.cx, last.cy), exitClearRadius = 3.3;
   const doorwayCenters = findDoorwayCells(grid, rooms).map(({ i, j }) => toWorld(i, j));
   const nearDoorway = pos => doorwayCenters.some(p => Math.hypot(p.x - pos.x, p.z - pos.z) < 1.9);
-  const start = toWorld(rooms[0].cx, rooms[0].cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
+  const startRoom = rooms[roomCheckpointIndex], start = toWorld(startRoom.cx, startRoom.cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
+  Inv.checkpoint = { floor: n, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex }; Inv.save();
   // 소품과 화로
   const placed = [];
   rooms.forEach((rm, ri) => {
@@ -899,16 +923,29 @@ function buildFloor(n) {
 }
 
 function updateGoldHud() { $('goldHud').textContent = `금화 ${Inv.gold.toLocaleString()}`; }
+function saveEnteredRoom() {
+  if (player.hp <= 0 || !grid || !currentRooms.length) return;
+  const cell = worldToGridCell(player.pos.x, player.pos.z);
+  if (!cell.inBounds) return;
+  const roomIndex = currentRooms.findIndex(room => cell.i >= room.x && cell.i < room.x + room.w && cell.j >= room.y && cell.j < room.y + room.h);
+  if (roomIndex < 0 || roomIndex === roomCheckpointIndex) return;
+  roomCheckpointIndex = roomIndex;
+  Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex };
+  Inv.save(); message(`체크포인트 저장 · ${floor}층 ${roomIndex + 1}번 방`, 1.5);
+}
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); updateSkillHud(); }
 function updateSkillHud() {
   for (const skill of SKILLS) {
     const button = document.querySelector(`[data-skill="${skill.id}"]`);
     if (!button) continue;
     const cooldown = player.skillCooldowns?.[skill.id] || 0;
-    const ready = canUseSkill(skill.id, { mana: player.mp, cooldownRemaining: cooldown });
+    const unlocked = heroLevel >= skill.unlockLevel;
+    const ready = canUseSkill(skill.id, { mana: player.mp, cooldownRemaining: cooldown, level: heroLevel });
     button.classList.toggle('unready', !ready);
-    button.querySelector('.skill-cd').textContent = cooldown > 0 ? `${Math.ceil(cooldown)}초` : (player.mp < skill.manaCost ? '마나' : '');
-    button.title = `${skill.name} · 마나 ${skill.manaCost} · 재사용 ${skill.cooldownSeconds}초`;
+    button.classList.toggle('locked', !unlocked);
+    button.setAttribute('aria-disabled', String(!unlocked));
+    button.querySelector('.skill-cd').textContent = !unlocked ? `잠금 Lv.${skill.unlockLevel}` : cooldown > 0 ? `${Math.ceil(cooldown)}초` : (player.mp < skill.manaCost ? '마나' : '');
+    button.title = `${skill.name} · 레벨 ${skill.unlockLevel} 해금 · 마나 ${skill.manaCost} · 재사용 ${skill.cooldownSeconds}초`;
   }
 }
 function updateProgressHud() {
@@ -926,7 +963,8 @@ function awardExperience(enemyLevel) {
   if (heroLevel > previousLevel) {
     const bonus = levelUpBonuses(previousLevel, heroLevel);
     applyProgressionStats({ healHp: bonus.maxHp, refillMp: bonus.maxMana });
-    message(`레벨 업! 레벨 ${heroLevel}`, 2.4);
+    const unlocked = SKILLS.filter(skill => skill.unlockLevel > previousLevel && skill.unlockLevel <= heroLevel);
+    message(unlocked.length ? `레벨 업! ${unlocked.map(skill => skill.name).join(' · ')} 해금` : `레벨 업! 레벨 ${heroLevel}`, 2.8);
     floatText(player.pos, `레벨 ${heroLevel}!`, 'crit');
   } else updateHud();
   Inv.save();
@@ -995,7 +1033,7 @@ function frame(now) {
   dt *= juice.update(dt);
   if (Screens.paused) dt = 0;                                    // 창이 열려 있으면 게임은 멈춘다   // 히트스톱은 실제 시간 기준
   elapsed += dt;
-  updatePlayer(dt); knight.update(dt);
+  updatePlayer(dt); saveEnteredRoom(); knight.update(dt);
   enemies = enemies.filter(e => e.update(dt));
   updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
   Loot.update(dt, elapsed, input.alt, camera);
@@ -1038,7 +1076,7 @@ SettingsPanel.init(); HelpPanel.init(isTouch);
 Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;
-buildFloor(1);
+buildFloor(Inv.checkpoint?.floor || 1);
 renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');

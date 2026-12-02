@@ -3,6 +3,7 @@ const skillRows = [
   {
     id: 'spin-slash',
     name: '회전 베기',
+    unlockLevel: 1,
     cooldownSeconds: 6,
     manaCost: 20,
     damageMultiplier: 1.5,
@@ -10,6 +11,7 @@ const skillRows = [
   {
     id: 'dash',
     name: '돌진',
+    unlockLevel: 3,
     cooldownSeconds: 8,
     manaCost: 15,
     damageMultiplier: 1.2,
@@ -17,6 +19,7 @@ const skillRows = [
   {
     id: 'guard-stance',
     name: '방어 태세',
+    unlockLevel: 6,
     cooldownSeconds: 12,
     manaCost: 10,
     damageMultiplier: 0,
@@ -35,15 +38,22 @@ const isFiniteNonnegative = (value) =>
 
 const findSkill = (skillId) => SKILLS.find((skill) => skill.id === skillId);
 
-/** 상태가 올바르고 마나가 충분하며 쿨다운이 끝났는지 확인한다. */
+/** 스킬의 해금 레벨에 도달했는지 확인한다. */
+export function isSkillUnlocked(skillId, level) {
+  const skill = findSkill(skillId);
+  return Boolean(skill && Number.isInteger(level) && level >= skill.unlockLevel && level <= 100);
+}
+
+/** 스킬 해금 레벨에 도달했고 마나가 충분하며 쿨다운이 끝났는지 확인한다. */
 export function canUseSkill(skillId, state) {
   const skill = findSkill(skillId);
   if (!skill || state === null || typeof state !== 'object' || Array.isArray(state)) {
     return false;
   }
 
-  const { mana, cooldownRemaining } = state;
+  const { mana, cooldownRemaining, level } = state;
   return (
+    isSkillUnlocked(skillId, level) &&
     isFiniteNonnegative(mana) &&
     isFiniteNonnegative(cooldownRemaining) &&
     mana >= skill.manaCost &&

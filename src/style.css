@@ -59,12 +59,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 #progressHud strong { color: #f2c04a; } #xpLabel { text-align: right; color: #d6c7a6; }
 #xpTrack { grid-column: 1 / -1; height: 6px; overflow: hidden; border: 1px solid #715735; border-radius: 5px; background: #100c09dd; }
 #xpFill { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #9a7331, #ffd25e); transition: width .2s; }
-#skillBar { position: absolute; top: max(56px, calc(env(safe-area-inset-top) + 50px)); right: max(14px, env(safe-area-inset-right)); display: flex; gap: 5px; pointer-events: none; }
-.skill-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 72px; height: 54px; padding: 3px; pointer-events: auto; border: 1px solid #9b7845; border-radius: 5px; color: #f3e3bd; background: #17110ddd; font: 14px/1.1 "Apple SD Gothic Neo", sans-serif; text-shadow: 0 1px 2px #000; }
+#skillBar { position: absolute; left: 50%; bottom: max(16px, calc(env(safe-area-inset-bottom) + 16px)); transform: translateX(-50%); z-index: 4; display: flex; gap: 7px; pointer-events: none; }
+.skill-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 82px; height: 64px; padding: 4px; pointer-events: auto; touch-action: manipulation; cursor: pointer; border: 1px solid #9b7845; border-radius: 7px; color: #f3e3bd; background: #17110ddd; font: 14px/1.1 "Apple SD Gothic Neo", sans-serif; text-shadow: 0 1px 2px #000; }
 .skill-btn kbd { position: absolute; left: 4px; top: 2px; color: #f2c04a; font: 12px monospace; }
 .skill-btn span { padding-top: 5px; white-space: nowrap; }
 .skill-btn .skill-cd { position: absolute; right: 3px; top: 2px; color: #ffb36b; font: 12px monospace; }
 .skill-btn.unready { opacity: .58; }
+.skill-btn.locked { border-color: #625844; color: #a89b83; background: #100e0cdd; }
+#skillBar .skill-btn.locked .skill-cd { color: #e4bd72; font: 10px/1 monospace; }
+@media (pointer: coarse) {
+  #skillBar { bottom: max(228px, calc(env(safe-area-inset-bottom) + 212px)); gap: 6px; }
+  .skill-btn { width: min(25vw, 80px); min-width: 68px; height: 62px; font-size: 13px; }
+}
+@media (pointer: coarse) and (max-height: 520px) {
+  #skillBar { bottom: max(116px, calc(env(safe-area-inset-bottom) + 104px)); }
+}
 #minimapFrame { position: absolute; top: max(120px, calc(env(safe-area-inset-top) + 114px)); right: max(14px, env(safe-area-inset-right)); width: 142px; padding: 5px; border: 1px solid #80623c; border-radius: 4px; background: #100d0be0; box-shadow: 0 2px 12px #0009; color: #d8c8a0; font: 13px/1.2 "Apple SD Gothic Neo", sans-serif; }
 #minimapFrame b { display: block; padding: 0 2px 3px; color: #f2c04a; font-weight: normal; }
 #minimap { display: block; width: 130px; height: 130px; border: 1px solid #453724; image-rendering: pixelated; }
