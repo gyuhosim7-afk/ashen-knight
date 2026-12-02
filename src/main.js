@@ -1103,8 +1103,8 @@ Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r)
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;
 buildFloor(Inv.checkpoint?.floor || 1);
-townWorld = createTownWorld(M); scene.add(townWorld.group); townWorld.group.visible = false;
-renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
+townWorld = createTownWorld(M); scene.add(townWorld.group); townWorld.group.visible = true;
+renderer.compile(scene, camera); townWorld.group.visible = false;   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
 if (new URLSearchParams(location.search).get('scene') !== 'dungeon') enterTown();
