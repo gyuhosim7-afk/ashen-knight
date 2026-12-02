@@ -1,5 +1,5 @@
 // 가방과 착용 화면(I키). 아이템 상태(금화, 가방, 장비)와 화면을 같이 다룬다.
-import { SLOTS, RARITY, describe, itemTitle, baseOf, computeStats, starterEquip, setNextId, nextId } from '../data/items.js';
+import { SLOTS, RARITY, describe, itemTitle, baseOf, computeStats, starterEquip, setNextId, nextId, isValidItem } from '../data/items.js';
 import { Save } from '../core/save.js';
 import { sfx } from '../core/sfx.js';
 import { MAX_UP, TABLE, cost, failText, tryEnhance, BONUS_PER_UP } from '../data/enhance.js';
@@ -15,12 +15,13 @@ export const Inv = {
 
   init(opts = {}) {
     Object.assign(this, opts);
+    Save.isItem = isValidItem; Save.hooks.warn = t => this.say(t); Save.hooks.error = t => this.say(t);
     const d = Save.load();
     if (d) {
-      this.gold = d.gold | 0; this.scrolls = { enh: 0, prot: 0, ...(d.scrolls || {}) };
-      this.bag = (d.bag || []).concat(Array(BAG_SIZE)).slice(0, BAG_SIZE).map(x => x || null);
-      this.equip = d.equip || {};
-      setNextId(d.nextId || 1);
+      this.gold = d.gold; this.scrolls = d.scrolls; this.floorBest = d.floorBest;
+      this.bag = d.bag.concat(Array(BAG_SIZE)).slice(0, BAG_SIZE).map(x => x || null);
+      this.equip = d.equip;
+      setNextId(d.nextId);
     } else {
       this.equip = starterEquip();
     }
@@ -29,7 +30,9 @@ export const Inv = {
     this.render();
   },
 
-  save() { Save.set({ gold: this.gold, scrolls: this.scrolls, bag: this.bag, equip: this.equip, nextId: nextId() }); },
+  floorBest: 1,
+  noteFloor(n) { if (n > this.floorBest) { this.floorBest = n; this.save(); } },
+  save() { Save.set({ gold: this.gold, scrolls: this.scrolls, floorBest: this.floorBest, bag: this.bag, equip: this.equip, nextId: nextId() }); },
   addScroll(kind, n = 1) { this.scrolls[kind] += n; this.save(); this.renderGold(); if (this.enhTarget) this.renderEnh(); },
   recalc() { this.stats = computeStats(this.equip); this.onChange(this.stats); this.save(); this.render(); },
   bagFree() { return this.bag.findIndex(x => !x); },

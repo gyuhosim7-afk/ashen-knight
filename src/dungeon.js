@@ -1,56 +1,9 @@
 // 무작위 던전 한 층: 방 여러 개 + 복도. 벽·바닥·기둥은 조립식 조각(dk_*.glb)을 칸마다 놓는다.
 import * as THREE from 'three';
 
-export const CELL = 3;      // 한 칸 = 3m (조각 크기에 맞춤)
-export const N = 36;
-
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}
-
-export function generate(seed) {
-  const r = rng(seed);
-  const grid = new Uint8Array(N * N); // 0 벽/빈곳, 1 바닥
-  const rooms = [];
-  for (let tries = 0; tries < 300 && rooms.length < 9; tries++) {
-    const w = 3 + Math.floor(r() * 4), h = 3 + Math.floor(r() * 4);
-    const x = 2 + Math.floor(r() * (N - w - 4)), y = 2 + Math.floor(r() * (N - h - 4));
-    if (rooms.some(o => x < o.x + o.w + 2 && x + w + 2 > o.x && y < o.y + o.h + 2 && y + h + 2 > o.y)) continue;
-    rooms.push({ x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) });
-  }
-  // 가까운 순서로 이어서 길 만들기
-  const order = [rooms[0]], left = rooms.slice(1);
-  while (left.length) {
-    const last = order[order.length - 1];
-    left.sort((a, b) => Math.hypot(a.cx - last.cx, a.cy - last.cy) - Math.hypot(b.cx - last.cx, b.cy - last.cy));
-    order.push(left.shift());
-  }
-  for (const o of order) for (let j = o.y; j < o.y + o.h; j++) for (let i = o.x; i < o.x + o.w; i++) grid[j * N + i] = 1;
-  for (let k = 1; k < order.length; k++) {
-    const a = order[k - 1], b = order[k];
-    let i = a.cx, j = a.cy;
-    const horizFirst = r() < 0.5;
-    const stepI = () => { while (i !== b.cx) { grid[j * N + i] = 1; i += Math.sign(b.cx - i); } };
-    const stepJ = () => { while (j !== b.cy) { grid[j * N + i] = 1; j += Math.sign(b.cy - j); } };
-    if (horizFirst) { stepI(); stepJ(); } else { stepJ(); stepI(); }
-    grid[j * N + i] = 1;
-  }
-  return { grid, rooms: order, rand: r };
-}
-
-export const toWorld = (i, j) => new THREE.Vector3((i - N / 2 + 0.5) * CELL, 0, (j - N / 2 + 0.5) * CELL);
-
-export function isFloor(grid, x, z) {
-  const i = Math.floor(x / CELL + N / 2), j = Math.floor(z / CELL + N / 2);
-  if (i < 0 || j < 0 || i >= N || j >= N) return false;
-  return grid[j * N + i] === 1;
-}
-
-// 반지름 r인 원이 x,z에 설 수 있는지
-export function canStand(grid, x, z, r) {
-  return isFloor(grid, x - r, z - r) && isFloor(grid, x + r, z - r) && isFloor(grid, x - r, z + r) && isFloor(grid, x + r, z + r);
-}
+import { CELL, N, generate, cellCenter, isFloor, canStand } from './world/grid.js';
+export { CELL, N, generate, isFloor, canStand };
+export const toWorld = (i, j) => { const c = cellCenter(i, j); return new THREE.Vector3(c.x, 0, c.z); };
 
 // 소품 충돌(원): 가까워지는 방향으로만 막는다(안쪽에서 시작해도 빠져나올 수 있음)
 export const colliders = [];

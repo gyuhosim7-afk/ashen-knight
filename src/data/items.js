@@ -166,3 +166,12 @@ export function starterEquip() {
     shield: { id: _id++, baseId: 'shield1', slot: 'shield', rarity: 0, ilvl: 1, name: '나무 방패', affixes: [], up: 0 },
   };
 }
+
+// 저장에서 불러온 아이템이 쓸 수 있는 모양인지 검사(고장 난 것은 버림)
+export function isValidItem(it) {
+  if (!it || typeof it !== 'object' || !BASE_BY_ID[it.baseId] || !SLOTS[it.slot] || BASE_BY_ID[it.baseId].slot !== it.slot) return false;
+  if (!Number.isInteger(it.rarity) || it.rarity < 0 || it.rarity >= RARITY.length) return false;
+  if (!Number.isFinite(it.id) || !Number.isFinite(it.ilvl) || typeof it.name !== 'string') return false;
+  if (!Number.isInteger(it.up ?? 0) || (it.up ?? 0) < 0 || (it.up ?? 0) > 10) return false;
+  return Array.isArray(it.affixes) && it.affixes.every(a => a && AFFIXES[a.k] && Number.isFinite(a.v));
+}

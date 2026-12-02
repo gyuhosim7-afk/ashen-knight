@@ -1,0 +1,1 @@
+{"v":1,"gold":120,"bag":[{"id":3,"baseId":"axe1","slot":"weapon","rarity":1,"ilvl":2,"name":"예리한 낡은 도끼","affixes":[{"k":"attack","v":2}],"up":0},null,{"id":4,"baseId":"없는것","slot":"weapon","rarity":0,"ilvl":1,"name":"고장","affixes":[],"up":0}],"equip":{"weapon":{"id":1,"baseId":"blade1","slot":"weapon","rarity":0,"ilvl":1,"name":"녹슨 장검","affixes":[],"up":2}},"nextId":5}

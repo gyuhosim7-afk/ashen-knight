@@ -1,0 +1,6 @@
+{
+  "name": "ashen-knight",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tools/test/*.test.mjs" }
+}
