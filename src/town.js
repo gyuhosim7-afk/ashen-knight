@@ -1,6 +1,31 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { Save } from './core/save.js';
+import { isValidItem, computeStats, itemTitle, baseOf, SLOTS } from './data/items.js';
+import { resolveExperience } from './new/leveling.mjs';
+
+// 던전과 마을이 같은 브라우저 저장 데이터를 사용한다.
+Save.isItem = isValidItem;
+const sharedSave = Save.load() || { gold: 0, experience: 0, bag: [], equip: {}, scrolls: { enh: 0, prot: 0 } };
+const sharedProgress = resolveExperience(sharedSave.experience || 0);
+const sharedStats = computeStats(sharedSave.equip || {});
+function renderSharedProfile(){
+ const root=document.querySelector('#sharedProfile'); if(!root)return;
+ root.querySelector('[data-level]').textContent=`레벨 ${sharedProgress.level}`;
+ root.querySelector('[data-xp]').textContent=sharedProgress.xpToNextLevel?`${sharedProgress.xpIntoLevel.toLocaleString()} / ${sharedProgress.xpToNextLevel.toLocaleString()} XP`:'최대 레벨';
+ root.querySelector('[data-gold]').textContent=`금화 ${(sharedSave.gold||0).toLocaleString()}`;
+ root.querySelector('[data-stats]').textContent=`공격력 ${Math.round(sharedStats.attack)} · 방어력 ${Math.round(sharedStats.def)} · 최대 체력 ${Math.round(sharedStats.hp)}`;
+ root.querySelector('[data-bag]').textContent=`가방 ${(sharedSave.bag||[]).filter(Boolean).length} / 30`;
+ const list=root.querySelector('[data-equipment]'); list.textContent='';
+ for(const slot of ['weapon','armor','helm','shield','ring','amulet']){
+  const item=sharedSave.equip?.[slot]; const row=document.createElement('div'); row.className='profile-item';
+  const label=document.createElement('span'); label.textContent=SLOTS[slot].name;
+  const value=document.createElement('b'); value.textContent=item?itemTitle(item):'없음';
+  row.append(label,value); list.append(row);
+ }
+}
+renderSharedProfile();
 
 const canvas=document.querySelector('#town'), loadText=document.querySelector('#loadText');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
