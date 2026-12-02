@@ -100,7 +100,7 @@ export function buildMeshes(d) {
   for (const [i, j] of walls) {
     const floorNorth = fl(i - 1, j - 1) || fl(i, j - 1) || fl(i + 1, j - 1);
     const floorSouth = fl(i - 1, j + 1) || fl(i, j + 1) || fl(i + 1, j + 1);
-    (floorNorth && !floorSouth ? low : tall).push([i, j]);
+    tall.push([i, j]);
   }
   const mats = [wallMat, wallMat, wallTop, wallMat, wallMat, wallMat];
   const m = new THREE.Matrix4();
@@ -109,7 +109,7 @@ export function buildMeshes(d) {
     list.forEach(([i, j], k) => { const p = toWorld(i, j); m.makeTranslation(p.x, h / 2 - 0.1, p.z); im.setMatrixAt(k, m); });
     return im;
   };
-  const wm = wallMesh(tall, 1.9), lm = wallMesh(low, 0.45);
+  const wm = wallMesh(tall, 1.8), lm = wallMesh(low, 0.45);
   floors.forEach(([i, j], k) => { const p = toWorld(i, j); m.makeTranslation(p.x, -0.1, p.z); fm.setMatrixAt(k, m); });
   fm.receiveShadow = true;
   group.add(fm, wm, lm);

@@ -19,8 +19,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b0a0c);
-scene.fog = new THREE.Fog(0x0b0a0c, 20, 40);
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
 scene.add(new THREE.HemisphereLight(0x8890b8, 0x1a1414, 1.1));
 const moon = new THREE.DirectionalLight(0x9aa6c8, 0.7); moon.position.set(-4, 10, 3); scene.add(moon);
 const torch = new THREE.PointLight(0xffd6a8, 26, 16, 1.3); scene.add(torch);
@@ -154,8 +154,19 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 const mouseNdc = new THREE.Vector2();
-canvas.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouseNdc.set(e.clientX / innerWidth * 2 - 1, -e.clientY / innerHeight * 2 + 1); input.mouseT = performance.now(); } });
-canvas.addEventListener('mousedown', e => { if (e.button === 0) { input.attackPressed = true; input.mouseHeld = true; } if (e.button === 2) input.mouseBlock = true; input.mouseT = performance.now(); });
+const cam = { yaw: 0, pitch: 0.4, dist: 6.4, shoulder: 0.7, height: 1.55, sens: 0.0026 };
+const locked = () => document.pointerLockElement === canvas;
+canvas.addEventListener('mousedown', e => {
+  if (!isTouch && !locked()) { canvas.requestPointerLock?.(); return; }   // 첫 클릭은 시점 잠금
+  if (e.button === 0) { input.attackPressed = true; input.mouseHeld = true; }
+  if (e.button === 2) input.mouseBlock = true;
+});
+addEventListener('mousemove', e => {
+  if (!locked()) return;
+  cam.yaw -= e.movementX * cam.sens;
+  cam.pitch = THREE.MathUtils.clamp(cam.pitch + e.movementY * cam.sens, 0.12, 1.05);
+});
+document.addEventListener('pointerlockchange', () => { if (!locked()) { input.mouseHeld = false; input.mouseBlock = false; } $('lockHint').classList.toggle('hidden', locked() || isTouch); });
 addEventListener('mouseup', e => { if (e.button === 0) input.mouseHeld = false; if (e.button === 2) input.mouseBlock = false; });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -433,21 +444,20 @@ function shieldBash() {
 }
 function faceToward(dirX, dirZ) { player.face = Math.atan2(dirX, dirZ); }
 const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const camForward = () => new THREE.Vector3(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw));
+const camRight = () => new THREE.Vector3(Math.cos(cam.yaw), 0, -Math.sin(cam.yaw));
+// 화면 앞(W) = 카메라가 보는 방향, 오른쪽(D) = 화면 오른쪽
+function camDir(m) { return camForward().multiplyScalar(-m.y).addScaledVector(camRight(), m.x).normalize(); }
+// 공격 방향: 카메라 정면. 정면 가까이(±35도)에 몹이 있으면 그쪽으로 살짝 보정한다
 function aimDirection() {
-  // 1) 마우스  2) 이동 방향  3) 가까운 적
-  if (!isTouch && performance.now() - input.mouseT < 4000) {
-    _ray.setFromCamera(mouseNdc, camera); const hit = new THREE.Vector3();
-    if (_ray.ray.intersectPlane(_plane, hit)) { const d = hit.sub(player.pos); if (d.lengthSq() > 0.01) return d.setY(0).normalize(); }
+  const f = camForward(); let best = null, bs = 0.82;
+  for (const e of enemies) {
+    if (e.state === 'dead') continue;
+    const to = e.pos.clone().sub(player.pos).setY(0); const d = to.length(); if (d > 5.5 || d < 0.01) continue;
+    const c = f.dot(to.normalize()); if (c > bs) { bs = c; best = to; }
   }
-  let best = null, bd = 6;
-  for (const e of enemies) { if (e.state === 'dead') continue; const d = e.pos.distanceTo(player.pos); if (d < bd) { bd = d; best = e; } }
-  if (best && (input.move.lengthSq() < 0.05 || bd < 3.5)) return best.pos.clone().sub(player.pos).setY(0).normalize();
-  if (input.move.lengthSq() > 0.05) return camDir(input.move);
-  return null;
+  return best || f;
 }
-// 화면 방향(조이스틱) → 월드 방향. 카메라는 -z 쪽을 앞으로 본다
-function camDir(m) { return new THREE.Vector3(m.x, 0, m.y).normalize(); }
-
 function startAttack(idx) {
   const a = ATTACKS[idx];
   player.state = 'attack'; player.t = 0; player.combo = idx; player.queued = false; player.didHit = false; player.hitSet.clear();
@@ -524,9 +534,7 @@ function updatePlayer(dt) {
         }
       }
       if (p.state === 'block') {
-        let best = null, bd = 7;
-        for (const e of enemies) { if (e.state === 'dead') continue; const d = e.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = e; } }
-        if (best) { const to = best.pos.clone().sub(p.pos); let d = Math.atan2(to.x, to.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 10 * dt); }
+        const to = aimDirection(); let d = Math.atan2(to.x, to.z) - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, 12 * dt);
       }
       // 동작 고르기
       if (p.state === 'block') knight.base('block_idle');
@@ -634,9 +642,9 @@ function updateHud() {
 }
 
 // ---------- 메인 루프 ----------
-const camOff = new THREE.Vector3(0, 10.5, 7.8), camTarget = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
 let last = performance.now(), elapsed = 0;
-window.__ak = { camOff, player, get enemies() { return enemies; }, input, knight, buildFloor };
+window.__ak = { cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
@@ -654,12 +662,16 @@ function frame(now) {
   braziers.forEach(b => { b.d = b.pos.distanceToSquared(player.pos); b.s.scale.setScalar(1.2 + Math.sin(elapsed * 9 + b.ph) * 0.12 + Math.sin(elapsed * 23 + b.ph) * 0.06); });
   const near = braziers.slice().sort((a, b) => a.d - b.d);
   lightPool.forEach((l, i) => { const b = near[i]; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
-  // 카메라
-  const off = camOff.clone().multiplyScalar(camera.aspect < 1 ? 1.35 : 1);
-  camTarget.lerp(player.pos, Math.min(1, dt * 8));
-  camera.position.copy(camTarget).add(off);
+  // 카메라: 캐릭터 뒤에서 어깨 너머로 본다
+  if (isTouch) { const t = player.face + Math.PI; let d = t - cam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (input.move.lengthSq() > 0.02) cam.yaw += d * Math.min(1, dt * 1.6); }
+  camTarget.lerp(player.pos, Math.min(1, dt * 12));
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const dist = cam.dist * (camera.aspect < 1 ? 1.3 : 1);
+  const right = camRight(), fwd = camForward();
+  const eye = camTarget.clone().setY(cam.height).addScaledVector(fwd, -cp * dist).addScaledVector(right, cam.shoulder); eye.y += sp * dist;
+  camera.position.copy(eye);
   if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; }
-  camera.lookAt(camTarget.x, camTarget.y + 0.8, camTarget.z);
+  camera.lookAt(camTarget.x + right.x * cam.shoulder * 0.8 + fwd.x * 3.6, 1.0, camTarget.z + right.z * cam.shoulder * 0.8 + fwd.z * 3.6);
   torch.position.set(player.pos.x, 3.2, player.pos.z + 1.2);
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').style.opacity = 0; }
   renderer.render(scene, camera);
@@ -667,8 +679,8 @@ function frame(now) {
 }
 
 buildFloor(1);
-camTarget.copy(player.pos);
+camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
-if (isTouch) $('touch').classList.remove('hidden');
+if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);
