@@ -21,6 +21,13 @@
   <div id="orbs"><div class="orb hp"><div id="hpFill" class="fill"></div><span id="hpText">100</span></div><div class="orb mp"><div id="mpFill" class="fill"></div><span id="mpText">100</span></div></div>
   <div id="goldHud">금화 0</div>
   <div id="info"><span id="floorText">1층</span> · 처치 <span id="killText">0</span> <button id="helpBtn" class="hbtn" aria-label="도움말 (H)">?</button><button id="gear" aria-label="설정 (O)">⚙</button></div>
+  <div id="progressHud"><strong id="levelLabel">레벨 1</strong><span id="xpLabel">0 / 320 XP</span><div id="xpTrack"><i id="xpFill"></i></div></div>
+  <div id="skillBar" aria-label="스킬">
+    <button class="skill-btn" data-skill="spin-slash" aria-label="회전 베기"><kbd>1</kbd><span>회전 베기</span><small class="skill-cd"></small></button>
+    <button class="skill-btn" data-skill="dash" aria-label="돌진"><kbd>2</kbd><span>돌진</span><small class="skill-cd"></small></button>
+    <button class="skill-btn" data-skill="guard-stance" aria-label="방어 태세"><kbd>3</kbd><span>방어 태세</span><small class="skill-cd"></small></button>
+  </div>
+  <div id="minimapFrame" aria-label="던전 미니맵"><b>던전</b><canvas id="minimap" width="180" height="180"></canvas></div>
   <div id="msg"></div>
 </div>
 <div id="labels"></div>
@@ -42,7 +49,7 @@
 <div id="loading">
   <h1>ASHEN KNIGHT</h1>
   <p id="loadText">불러오는 중… 0%</p>
-  <p class="hint">PC: WASD 이동 · 클릭/J 베기 · 우클릭/K 막기 · Space 구르기 · E 방패치기 · F 줍기 · I 가방 · Alt 이름표</p>
+  <p class="hint">PC: WASD 이동 · 클릭/J 베기 · 우클릭/K 막기 · Space 구르기 · 1 회전 베기 · 2 돌진 · 3 방어 태세 · E 방패치기 · F 줍기 · I 가방</p>
 </div>
 
 <div id="dead" class="hidden">

@@ -16,9 +16,15 @@ import { HelpPanel } from './ui/helpPanel.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
 import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
-import { losClear } from './world/grid.js';
+import { losClear, N } from './world/grid.js';
 import { findPath, makeTokens, makePerception, makeStuck } from './ai/pathfind.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders, cut } from './dungeon.js';
+import { LEVEL_CAP, levelUpBonuses, resolveExperience, totalXpForLevel, xpForMonsterKill } from './new/leveling.mjs';
+import { calculateSkillDamage, canUseSkill, SKILLS } from './new/skills.mjs';
+import { cellToCanvas, isGridFloor, worldToGridCell } from './new/minimap.mjs';
+import { collidersOutsideExit, findDoorwayCells } from './new/exit-clearance.mjs';
+import { startAutoUpdate } from './new/auto-update.mjs';
+import { Save } from './core/save.js';
 
 const $ = id => document.getElementById(id);
 const MODEL_DIR = 'assets/models/';
@@ -84,8 +90,22 @@ manager.onProgress = (_u, done, total) => { $('loadText').textContent = `불러�
 const loader = new GLTFLoader(manager); loader.setMeshoptDecoder(MeshoptDecoder);
 const M = {}, A = {};
 const _loading = {};
+let axeLib = null;
 const getModel = f => M[f] ? Promise.resolve(M[f]) : (_loading[f] ||= loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; A[f] = g.animations; return M[f]; }));
-await Promise.all(FILES.map(f => loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; A[f] = g.animations; })));
+await Promise.all([...FILES.map(f => loader.loadAsync(MODEL_DIR + f).then(g => { M[f] = g.scene; A[f] = g.animations; })), loader.loadAsync('tools/anim_libs/axe_lib.glb').then(g => { axeLib = g; })]);
+const spinClip = axeLib.animations.find(c => c.name === 'axe_melee_attack_360_high')?.clone();
+if (!spinClip) throw new Error('도끼 회전 베기 애니메이션을 찾을 수 없습니다.');
+spinClip.name = 'skill-spin';
+const getAxeSkillClip = (sourceName, skillName) => {
+  const source = axeLib.animations.find(c => c.name === sourceName);
+  if (!source) throw new Error(`도끼 스킬 애니메이션을 찾을 수 없습니다: ${sourceName}`);
+  const clip = source.clone(); clip.name = skillName; return clip;
+};
+const skillClips = {
+  'skill-spin': spinClip,
+  'skill-dash': getAxeSkillClip('axe_run_forward', 'skill-dash'),
+  'skill-guard': getAxeSkillClip('axe_block_idle', 'skill-guard'),
+};
 for (const f of FILES) M[f].traverse(o => { if (o.isMesh) { o.castShadow = false; } });
 
 // ---------- 효과 ----------
@@ -158,10 +178,12 @@ function updateTrail(dt) {
 
 // ---------- 입력 ----------
 const keys = new Set();
-const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, block: false, roll: false, mouse: null, mouseT: -9 };
+const SKILL_KEYS = { Digit1: 'spin-slash', Digit2: 'dash', Digit3: 'guard-stance' };
+const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, block: false, roll: false, skillRequest: null, mouse: null, mouseT: -9 };
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'KeyJ' && !Inv.open) input.attackPressed = true;
+  if (!e.repeat && SKILL_KEYS[e.code] && !Inv.open) input.skillRequest = SKILL_KEYS[e.code];
   if (e.code === 'KeyE') input.skill = true;
   if (e.code === 'KeyI') { Inv.toggle(); }
   if (e.code === 'KeyF' && !Inv.open) Loot.interact();
@@ -247,6 +269,9 @@ bindBtn('bRoll', () => { input.roll = true; });
 bindBtn('bSkill', () => { input.skill = true; });
 bindBtn('bPick', () => { Loot.interact(); });
 bindBtn('bBag', () => { Inv.toggle(); });
+for (const button of document.querySelectorAll('[data-skill]')) {
+  button.addEventListener('click', () => { if (!Inv.open) input.skillRequest = button.dataset.skill; });
+}
 
 function readInput() {
   const m = input.move.set(0, 0);
@@ -282,31 +307,45 @@ const _wb = baseOf(Inv.equip.weapon || { baseId: 'blade1' }), _sb = Inv.equip.sh
 const [_ws, _ss] = await Promise.all([getModel(_wb.model), _sb ? getModel(_sb.model) : getModel('armor_runic-shield-01.glb')]);
 const knight = new Knight({ scene: M[HERO], animations: A[HERO] }, _ws, _ss);
 if (!_sb) knight.setShield(null);
+knight.setClipSet(skillClips);
 knight.play('idle');
 knight.root.add(blob(1.3));
 scene.add(knight.root);
 
 const player = {
   pos: knight.root.position, face: 0, hp: 100, maxHp: 100, state: 'move', t: 0, combo: 0, queued: false,
-  rollDir: new THREE.Vector2(), blockT: 0, hurtT: 0, mp: 100, maxMp: 100, walkPhase: 0, hitSet: new Set(), knock: new THREE.Vector3(), r: 0.42,
+  rollDir: new THREE.Vector2(), skillDashDir: new THREE.Vector2(), skillCooldowns: Object.fromEntries(SKILLS.map(s => [s.id, 0])), skillId: null,
+  blockT: 0, hurtT: 0, mp: 100, maxMp: 100, walkPhase: 0, hitSet: new Set(), knock: new THREE.Vector3(), r: 0.42,
 };
 
 let stats = Inv.stats;
-let axeLib = null;
+let gearStats = Inv.stats;
+let heroXp = Inv.experience || 0;
+let heroLevel = resolveExperience(heroXp).level;
+let autoUpdater = null;
+player.level = heroLevel; player.experience = heroXp;
+function applyProgressionStats({ healHp = 0, refillMp = 0 } = {}) {
+  const bonus = levelUpBonuses(1, heroLevel);
+  stats = { ...gearStats, hp: gearStats.hp + bonus.maxHp, attack: gearStats.attack + bonus.attack, def: gearStats.def + bonus.defense };
+  player.maxHp = stats.hp; player.maxMp = 100 + bonus.maxMana;
+  player.hp = Math.min(player.maxHp, player.hp + healHp); player.mp = Math.min(player.maxMp, player.mp + refillMp);
+  player.level = heroLevel; player.experience = heroXp;
+  updateHud(); updateMp(); updateSkillHud();
+}
 async function setHands(mode) {
   if (mode === handsMode) return;
   if (mode === 'two') {
-    axeLib ||= await loader.loadAsync('tools/anim_libs/axe_lib.glb');
     const pick = (n, from) => { const c = axeLib.animations.find(a => a.name === from).clone(); c.name = n; return c; };
     knight.setClipSet({ idle: pick('idle', 'axe_idle'), walk: pick('walk', 'axe_walk_forward'), run: pick('run', 'axe_run_forward'), slash: pick('slash', 'axe_melee_attack_downward'),
-      slash_3: pick('slash_3', 'axe_melee_attack_horizontal'), attack_3: pick('attack_3', 'axe_melee_attack_backhand'), block_idle: pick('block_idle', 'axe_block_idle'), impact_2: pick('impact_2', 'axe_react_large_gut') });
+      slash_3: pick('slash_3', 'axe_melee_attack_horizontal'), attack_3: pick('attack_3', 'axe_melee_attack_backhand'), block_idle: pick('block_idle', 'axe_block_idle'), impact_2: pick('impact_2', 'axe_react_large_gut'), ...skillClips });
     ATTACKS = TWO_HAND;
-  } else { knight.setClipSet(null); ATTACKS = ONE_HAND; }
+  } else { knight.setClipSet(skillClips); ATTACKS = ONE_HAND; }
   handsMode = mode; if (player.state === 'attack') player.state = 'move';
 }
 function applyEquip(st) {
-  stats = st;
-  { const w0 = Inv.equip.weapon; setHands(w0 && baseOf(w0).twoHand ? 'two' : 'one'); } player.maxHp = st.hp; player.hp = Math.min(player.hp, player.maxHp); updateHud();
+  gearStats = st;
+  { const w0 = Inv.equip.weapon; setHands(w0 && baseOf(w0).twoHand ? 'two' : 'one'); }
+  applyProgressionStats();
   const w = Inv.equip.weapon, sh = Inv.equip.shield;
   if (w) getModel(baseOf(w).model).then(m => knight.setWeapon(m));
   if (sh) getModel(baseOf(sh).model).then(m => knight.setShield(m)); else knight.setShield(null);
@@ -320,7 +359,7 @@ let enemyId = 0;
 class Enemy {
   constructor(typeKey, pos, level) {
     const T = ENEMY_TYPES[typeKey]; this.T = T; this.key = typeKey;
-    this.hp = this.maxHp = enemyHp(T, level);
+    this.level = level; this.hp = this.maxHp = enemyHp(T, level);
     this.dmg = enemyDmg(T, level);
     this.root = new THREE.Group(); this.root.position.copy(pos); this.root.rotation.y = Math.random() * 6.28;
     this.body = new THREE.Group(); this.root.add(this.body);
@@ -363,7 +402,7 @@ class Enemy {
   }
   die() {
     Tokens.give(this.id); juice.addTrauma(0.12); sfx.enemyDie();
-    this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
+    this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud(); awardExperience(this.level);
     if (Math.random() < 0.22) spawnPickup(this.pos.clone());
     Loot.dropFrom(this);
     if (this.exitGuard && --exitGuardsLeft <= 0 && !portalOpen) { portalOpen = true; message('수호자를 쓰러뜨렸다. 붉은 문이 열렸다', 3); }
@@ -507,7 +546,11 @@ function hitPlayer(dmg, src, at) {
   const from = (at || src.pos).clone().setY(0);
   const toSrc = from.sub(player.pos).setY(0).normalize();
   const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face));
-  if (player.state === 'block' && f.dot(toSrc) > 0.2) {
+  if (player.state === 'skill-guard') {
+    const guard = SKILLS.find(s => s.id === 'guard-stance');
+    dmg = Math.ceil(dmg * (1 - guard.damageReductionFraction));
+    sfx.block(); spark(player.pos.clone().setY(1.1).addScaledVector(toSrc, 0.6), 0xd0e0ff, 1.4);
+  } else if (player.state === 'block' && f.dot(toSrc) > 0.2) {
     if (Inv.equip.shield && player.blockT < 0.22 && !src.T?.ranged) {
       floatText(player.pos, '패링!', 'crit'); spark(player.pos.clone().setY(1.2).addScaledVector(toSrc, 0.7), 0xfff0b0, 2.2);
       if (src.state !== 'dead') { src.state = 'stun'; src.t = 0; src.vel.addScaledVector(toSrc, 6); }
@@ -588,13 +631,65 @@ function startAttack(idx) {
   knight.play(a.clip, { fade: idx ? 0.1 : 0.12, ts: player.atkTs, once: true });
 }
 
+function startSkill(skillId) {
+  const p = player, skill = SKILLS.find(s => s.id === skillId);
+  if (!skill || (p.state !== 'move' && p.state !== 'block')) return false;
+  const cooldownRemaining = p.skillCooldowns[skillId] || 0;
+  if (!canUseSkill(skillId, { mana: p.mp, cooldownRemaining })) {
+    floatText(p.pos, cooldownRemaining > 0 ? `${Math.ceil(cooldownRemaining)}초 대기` : '마나 부족', 'info');
+    return false;
+  }
+  p.mp -= skill.manaCost; p.skillCooldowns[skillId] = skill.cooldownSeconds;
+  p.skillId = skillId; p.t = 0; p.didHit = false; p.hitSet.clear();
+  const d = aimDirection(); if (d) faceToward(d.x, d.z);
+  if (skillId === 'spin-slash') {
+    p.state = 'skill-spin'; sfx.swing(true); knight.play('skill-spin', { fade: 0.08, ts: 1.35, once: true });
+  } else if (skillId === 'dash') {
+    p.state = 'skill-dash'; p.skillDashDir.set(Math.sin(p.face), Math.cos(p.face));
+    sfx.roll(); knight.play('skill-dash', { fade: 0.06, ts: 1.5 });
+  } else {
+    p.state = 'skill-guard'; knight.play('skill-guard', { fade: 0.08 });
+  }
+  updateMp(); updateSkillHud();
+  return true;
+}
+
+function distanceToSegment(a, b, point) {
+  const dx = b.x - a.x, dz = b.z - a.z, lengthSq = dx * dx + dz * dz;
+  const t = lengthSq > 0 ? THREE.MathUtils.clamp(((point.x - a.x) * dx + (point.z - a.z) * dz) / lengthSq, 0, 1) : 0;
+  return Math.hypot(point.x - a.x - t * dx, point.z - a.z - t * dz);
+}
+
+function hitDashTargets(from, to) {
+  for (const e of enemies) {
+    if (e.state === 'dead' || player.hitSet.has(e) || distanceToSegment(from, to, e.pos) > e.T.r + 0.72) continue;
+    if (!losClear(grid, from.x, from.z, e.pos.x, e.pos.z)) continue;
+    player.hitSet.add(e);
+    const { dmg, crit } = hitDamage(calculateSkillDamage('dash', 18), stats);
+    e.hurt(dmg, player.pos, true);
+    floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
+    spark(e.pos.clone().setY(e.T.h * 0.6), 0xffb34a, 1.3); blood(e.pos.clone().setY(e.T.h * 0.6));
+    juice.feedback('medium'); sfx.hit(true);
+  }
+}
+
 function updatePlayer(dt) {
   const p = player; readInput();
+  if (Screens.paused) { input.skillRequest = null; input.skill = false; input.roll = false; input.attackPressed = false; return; }
   if (p.hp <= 0) return;
   p.t += dt; p.hurtT -= dt;
+  let cooldownChanged = false;
+  for (const skill of SKILLS) {
+    const previous = p.skillCooldowns[skill.id] || 0, next = Math.max(0, previous - dt);
+    if (Math.ceil(previous) !== Math.ceil(next)) cooldownChanged = true;
+    p.skillCooldowns[skill.id] = next;
+  }
+  if (cooldownChanged) updateSkillHud();
   if (p.knock.lengthSq() > 0.01) { moveCircle(grid, p.pos, p.knock.x * dt, p.knock.z * dt, p.r); p.knock.multiplyScalar(Math.pow(0.001, dt)); }
   let roll = 0, speed = 0;
   const wantMove = input.move.lengthSq() > 0.02;
+
+  if (input.skillRequest) { startSkill(input.skillRequest); input.skillRequest = null; }
 
   // 방패 치기(마나 25): 앞의 몹을 밀치고 1.3초 기절
   if (input.skill && (p.state === 'move' || p.state === 'block')) {
@@ -608,7 +703,7 @@ function updatePlayer(dt) {
   p.mp = Math.min(p.maxMp, p.mp + 6 * dt); if (Math.floor(p.mp) !== p.mpShown) { p.mpShown = Math.floor(p.mp); updateMp(); }
 
   // 구르기
-  if (input.roll && p.state !== 'roll' && (p.state !== 'attack' || knight.clipTime > ATTACKS[p.combo].hit) && (p.state !== 'hurt' || p.t > 0.15)) {
+  if (input.roll && ['move', 'block', 'attack', 'hurt'].includes(p.state) && p.state !== 'roll' && (p.state !== 'attack' || knight.clipTime > ATTACKS[p.combo].hit) && (p.state !== 'hurt' || p.t > 0.15)) {
     input.roll = false; p.state = 'roll'; p.t = 0; sfx.roll();
     const d = wantMove ? camDir(input.move) : new THREE.Vector3(Math.sin(p.face), 0, Math.cos(p.face));
     p.rollDir.set(d.x, d.z); faceToward(d.x, d.z);
@@ -624,7 +719,20 @@ function updatePlayer(dt) {
   } else if (p.state === 'skill') {
     const ct = knight.clipTime;
     if (ct >= 0.6 && !p.didHit) { p.didHit = true; shieldBash(); }
-    if (ct >= 1.0 || knight.clipEnded) p.state = 'move';
+    if (ct >= 1.0 || knight.clipEnded) { p.state = 'move'; p.skillId = null; }
+  } else if (p.state === 'skill-spin') {
+    const ct = knight.clipTime;
+    if (ct >= 0.9 && !p.didHit) { p.didHit = true; playerAttackHit({ dmg: calculateSkillDamage('spin-slash', 15), reach: 3.8, cos: -1, heavy: true }); }
+    if (ct >= 1.9 || knight.clipEnded) { p.state = 'move'; p.skillId = null; }
+  } else if (p.state === 'skill-dash') {
+    const from = p.pos.clone();
+    moveCircle(grid, p.pos, p.skillDashDir.x * 12 * dt, p.skillDashDir.y * 12 * dt, p.r);
+    hitDashTargets(from, p.pos);
+    if (p.t >= 0.52) { p.state = 'move'; p.skillId = null; }
+  } else if (p.state === 'skill-guard') {
+      knight.base('skill-guard');
+    const guard = SKILLS.find(s => s.id === 'guard-stance');
+    if (p.t >= guard.durationSeconds) { p.state = 'move'; p.skillId = null; }
   } else if (p.state === 'attack') {
     const atk = ATTACKS[p.combo], ct = knight.clipTime;
     if (input.attackPressed && ct > atk.hit - 0.25) p.queued = true;
@@ -676,7 +784,10 @@ const state_is_move = p => p.state === 'move';
 function playerDie() {
   { const lost = Math.floor(Inv.gold * 0.1); if (lost > 0) { Inv.gold -= lost; Inv.save(); Inv.renderGold(); message(`금화 ${lost}을 잃었다`, 2.5); } }
   player.state = 'dead'; knight.body.rotation.set(0, 0, 0); knight.body.position.y = KNIGHT_HEIGHT / 2; knight.play('death', { fade: 0.1, ts: 1, once: true });
-  setTimeout(() => { $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden'); }, 1800);
+  setTimeout(() => {
+    $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden');
+    if (autoUpdater) void autoUpdater.check().then(() => autoUpdater.tryApply());
+  }, 1800);
 }
 $('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); buildFloor(1); });
 
@@ -707,6 +818,9 @@ function buildFloor(n) {
   const built = buildMeshes(d, M); level = built.group; scene.add(level);
   for (const tp of built.torches) { const f = glowSprite(fireTex, 1.1); f.position.copy(tp); level.add(f); braziers.push({ pos: f.position, s: f, ph: r() * 10 }); }
   const rooms = d.rooms; beats = makeBeats(rooms.length, n, r);
+  const last = rooms[rooms.length - 1], ep = toWorld(last.cx, last.cy), exitClearRadius = 3.3;
+  const doorwayCenters = findDoorwayCells(grid, rooms).map(({ i, j }) => toWorld(i, j));
+  const nearDoorway = pos => doorwayCenters.some(p => Math.hypot(p.x - pos.x, p.z - pos.z) < 1.9);
   const start = toWorld(rooms[0].cx, rooms[0].cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
   // 소품과 화로
   const placed = [];
@@ -715,7 +829,9 @@ function buildFloor(n) {
     for (let k = 0; k < nProps; k++) {
       const i = rm.x + 1 + Math.floor(r() * (rm.w - 2)), j = r() < 0.5 ? rm.y : rm.y + rm.h - 1;
       const [file, sc] = PROPS[Math.floor(r() * PROPS.length)];
-      placeProp(file, toWorld(i, j), r() * 6.28, level, sc);
+      const pos = toWorld(i, j);
+      if (nearDoorway(pos) || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius)) continue;
+      placeProp(file, pos, r() * 6.28, level, sc);
     }
     const nDecor = 3 + Math.floor(r() * 4) + (rm.w * rm.h > 49 ? 2 : 0);
     for (let k = 0; k < nDecor; k++) {
@@ -729,7 +845,7 @@ function buildFloor(n) {
         const out = horiz ? new THREE.Vector3(0, 0, neg ? -1 : 1) : new THREE.Vector3(neg ? -1 : 1, 0, 0), tan = horiz ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
         pos = toWorld(i, j).addScaledVector(out, CELL / 2 - 0.75).addScaledVector(tan, (r() - 0.5) * 1.6);
       }
-      if (pos.distanceTo(toWorld(rooms[0].cx, rooms[0].cy)) < 1.6) continue;
+      if (nearDoorway(pos) || pos.distanceTo(toWorld(rooms[0].cx, rooms[0].cy)) < 1.6 || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius)) continue;
       const m = placeProp(file, pos, r() * 6.28, level, sc, true);
       const rad = Math.max(m.userData.size.x, m.userData.size.z) * 0.5;
       if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + rad + 0.25)) { level.remove(m); continue; }
@@ -740,19 +856,22 @@ function buildFloor(n) {
       const bt = beats[ri].type, nCh = bt === 'rest' ? 2 : (bt === 'teach' || r() < chestChance(bt)) ? 1 : 0;
       for (let c = 0; c < nCh; c++) for (let t = 0; t < 10; t++) {
         const pos = toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2)));
-        if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3) || (ri === 0 && pos.distanceTo(toWorld(rm.cx, rm.cy)) < 2.2)) continue;
+        if (nearDoorway(pos) || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius) || placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3) || (ri === 0 && pos.distanceTo(toWorld(rm.cx, rm.cy)) < 2.2)) continue;
         placed.push({ x: pos.x, z: pos.z, r: 0.6 }); Loot.addChest(pos, r() * 6.28); break;
       }
       if (bt === 'rest') for (let k = 0; k < 2; k++) spawnPickup(toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2))));   // 회복도 놓아 둠
     }
     const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(-0.1, 0, -0.1));
-    const bz = placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
-    colliders.push({ x: corner.x, z: corner.z, r: 0.35 });
-    const fire = glowSprite(fireTex, 1.6); fire.position.copy(corner).setY(1.55); level.add(fire);
-    braziers.push({ pos: fire.position, s: fire, ph: r() * 10 });
+    if (!nearDoorway(corner)) {
+      placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
+      colliders.push({ x: corner.x, z: corner.z, r: 0.35 });
+      const fire = glowSprite(fireTex, 1.6); fire.position.copy(corner).setY(1.55); level.add(fire);
+      braziers.push({ pos: fire.position, s: fire, ph: r() * 10 });
+    }
   });
   // 출구
-  const last = rooms[rooms.length - 1], ep = toWorld(last.cx, last.cy);
+  for (const center of doorwayCenters) colliders.splice(0, colliders.length, ...collidersOutsideExit(colliders, center, 1.6, player.r));
+  colliders.splice(0, colliders.length, ...collidersOutsideExit(colliders, ep, 2.4, player.r));
   portal = placeProp('prop_summoners_crimson-runed-circle.glb', ep, 0, level, 1);
   portal.scale.multiplyScalar(1.4);
   const pg = new THREE.Mesh(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: portalTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -774,11 +893,72 @@ function buildFloor(n) {
     for (let k = 0; k < cnt; k++) put(pool[Math.floor(r() * pool.length)], rm);
   }
   floorEnemyCount = enemies.length;
+  if (exitGuardsLeft === 0) portalOpen = true;
+  drawMinimap();
   updateHud(); message(`${n}층 — 잿빛 지하`, 2.2);
 }
 
 function updateGoldHud() { $('goldHud').textContent = `금화 ${Inv.gold.toLocaleString()}`; }
-function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); }
+function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); updateSkillHud(); }
+function updateSkillHud() {
+  for (const skill of SKILLS) {
+    const button = document.querySelector(`[data-skill="${skill.id}"]`);
+    if (!button) continue;
+    const cooldown = player.skillCooldowns?.[skill.id] || 0;
+    const ready = canUseSkill(skill.id, { mana: player.mp, cooldownRemaining: cooldown });
+    button.classList.toggle('unready', !ready);
+    button.querySelector('.skill-cd').textContent = cooldown > 0 ? `${Math.ceil(cooldown)}초` : (player.mp < skill.manaCost ? '마나' : '');
+    button.title = `${skill.name} · 마나 ${skill.manaCost} · 재사용 ${skill.cooldownSeconds}초`;
+  }
+}
+function updateProgressHud() {
+  const progress = resolveExperience(heroXp);
+  $('levelLabel').textContent = `레벨 ${heroLevel}`;
+  $('xpLabel').textContent = heroLevel >= LEVEL_CAP ? '최고 레벨' : `${progress.xpIntoLevel} / ${progress.xpToNextLevel} XP`;
+  $('xpFill').style.width = `${Math.round(progress.progress * 100)}%`;
+}
+function awardExperience(enemyLevel) {
+  const capXp = totalXpForLevel(LEVEL_CAP), gained = Math.min(xpForMonsterKill(Math.min(LEVEL_CAP, Math.max(1, Math.floor(enemyLevel)))), capXp - heroXp);
+  if (gained <= 0) return;
+  const previousLevel = heroLevel;
+  heroXp += gained; heroLevel = resolveExperience(heroXp).level;
+  Inv.experience = heroXp; player.experience = heroXp; player.level = heroLevel;
+  if (heroLevel > previousLevel) {
+    const bonus = levelUpBonuses(previousLevel, heroLevel);
+    applyProgressionStats({ healHp: bonus.maxHp, refillMp: bonus.maxMana });
+    message(`레벨 업! 레벨 ${heroLevel}`, 2.4);
+    floatText(player.pos, `레벨 ${heroLevel}!`, 'crit');
+  } else updateHud();
+  Inv.save();
+  floatText(player.pos, `+${gained} XP`, 'info');
+}
+const mapCanvas = $('minimap'), mapCtx = mapCanvas.getContext('2d');
+function drawMinimap() {
+  if (!grid || !mapCtx) return;
+  const size = mapCanvas.width, tile = size / N;
+  mapCtx.fillStyle = '#100d0b'; mapCtx.fillRect(0, 0, size, size);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    if (!isGridFloor(grid, i, j)) continue;
+    const cell = cellToCanvas(i, j, size);
+    mapCtx.fillStyle = '#78664c'; mapCtx.fillRect(cell.x, cell.y, cell.size + 0.25, cell.size + 0.25);
+  }
+  if (portal?.center) {
+    const cell = worldToGridCell(portal.center.x, portal.center.z);
+    if (cell.inBounds) { const p = cellToCanvas(cell.i, cell.j, size); mapCtx.fillStyle = portalOpen ? '#ffdb58' : '#c94a3c'; mapCtx.fillRect(p.x + tile * 0.16, p.y + tile * 0.16, tile * 0.68, tile * 0.68); }
+  }
+  for (const enemy of enemies) {
+    if (enemy.state === 'dead') continue;
+    const cell = worldToGridCell(enemy.pos.x, enemy.pos.z);
+    if (!cell.inBounds || !isGridFloor(grid, cell.i, cell.j)) continue;
+    const p = cellToCanvas(cell.i, cell.j, size);
+    mapCtx.fillStyle = enemy.exitGuard ? '#ff684d' : '#d34d45'; mapCtx.beginPath(); mapCtx.arc(p.x + tile / 2, p.y + tile / 2, tile * 0.32, 0, Math.PI * 2); mapCtx.fill();
+  }
+  const cell = worldToGridCell(player.pos.x, player.pos.z);
+  if (cell.inBounds) {
+    const p = cellToCanvas(cell.i, cell.j, size); mapCtx.save(); mapCtx.translate(p.x + tile / 2, p.y + tile / 2); mapCtx.rotate(Math.PI - player.face);
+    mapCtx.fillStyle = '#8bd2ff'; mapCtx.beginPath(); mapCtx.moveTo(0, -tile * 0.8); mapCtx.lineTo(tile * 0.58, tile * 0.52); mapCtx.lineTo(0, tile * 0.25); mapCtx.lineTo(-tile * 0.58, tile * 0.52); mapCtx.closePath(); mapCtx.fill(); mapCtx.restore();
+  }
+}
 // 출구 방향 화살표: 출구가 멀거나 화면 밖이면 가장자리에 보여 준다
 function updateExitArrow() {
   const el = $('exitArrow'); if (!portal || player.hp <= 0) { el.classList.add('hidden'); return; }
@@ -794,11 +974,12 @@ function updateHud() {
   $('hpFill').style.height = (player.hp / player.maxHp * 100) + '%';
   $('hpText').textContent = Math.ceil(player.hp);
   $('floorText').textContent = `${floor}층`; $('killText').textContent = kills;
+  updateProgressHud(); updateSkillHud();
 }
 
 // ---------- 메인 루프 ----------
 const camTarget = new THREE.Vector3();
-let last = performance.now(), elapsed = 0;
+let last = performance.now(), elapsed = 0, minimapT = 0;
 const basePR = Math.min(devicePixelRatio, isTouch ? 1.5 : 2), adapt = makeAdaptive(), noAdapt = location.search.includes('noadapt');
 const perf = { show: false, upd: 0, rend: 0, fps: 60, el: null };
 window.__ak = { scene, perf, adapt, renderer, juice, Settings, get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
@@ -825,6 +1006,7 @@ function frame(now) {
     portal.glow.material.opacity = portalOpen ? 0.7 + Math.sin(elapsed * 4) * 0.3 : 0.15;
     if (exitBeam) { exitBeam.material.opacity = portalOpen ? 0.75 + Math.sin(elapsed * 3) * 0.15 : 0.18; exitBeam.material.color.setHex(portalOpen ? 0xffcc44 : 0xff3a2a); }
     updateExitArrow();
+    if ((minimapT -= dt) <= 0) { minimapT = 0.18; drawMinimap(); }
     if (portalOpen && player.hp > 0 && player.pos.distanceTo(portal.center) < 1.5) { buildFloor(floor + 1); player.hp = Math.min(player.maxHp, player.hp + 30); updateHud(); }
   }
   // 화로 불빛: 가까운 4개만 켠다
@@ -860,6 +1042,12 @@ buildFloor(1);
 renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
+autoUpdater = startAutoUpdate({
+  safeToReload: () => player.hp <= 0,
+  beforeReload: () => { Inv.experience = heroXp; Inv.save(); Save.flush(); },
+  onAvailable: version => message(`업데이트 ${version} 준비됨 · 이번 도전이 끝나면 자동 적용돼요`, 6),
+  onApplying: () => message('새 버전을 적용하고 있어요…', 1.5),
+});
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);

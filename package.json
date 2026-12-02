@@ -2,5 +2,5 @@
   "name": "ashen-knight",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test tools/test/*.test.mjs" }
+  "scripts": { "test": "node --test tools/test/*.test.mjs src/new/*.test.mjs" }
 }

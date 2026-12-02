@@ -6,13 +6,13 @@ import { createSave, SAVE_VERSION } from '../../src/core/save.js';
 import { isValidItem, starterEquip } from '../../src/data/items.js';
 
 const fake = () => { const m = new Map(); return { m, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
-const base = () => ({ gold: 7, scrolls: { enh: 2, prot: 1 }, floorBest: 3, nextId: 9, bag: [null], equip: starterEquip() });
+const base = () => ({ gold: 7, scrolls: { enh: 2, prot: 1 }, floorBest: 3, experience: 1234, nextId: 9, bag: [null], equip: starterEquip() });
 
 test('왕복: 저장하고 다시 불러오면 같다, 정수는 정수로', () => {
   const st = fake(), s = createSave(st); s.isItem = isValidItem;
   s.set(base()); assert.ok(s.flush());
   const l = createSave(st); l.isItem = isValidItem; const d = l.load();
-  assert.equal(d.v, SAVE_VERSION); assert.equal(d.gold, 7); assert.ok(Number.isInteger(d.gold)); assert.equal(d.scrolls.enh, 2); assert.equal(d.equip.weapon.baseId, 'blade1');
+  assert.equal(d.v, SAVE_VERSION); assert.equal(d.gold, 7); assert.ok(Number.isInteger(d.gold)); assert.equal(d.scrolls.enh, 2); assert.equal(d.experience, 1234); assert.equal(d.equip.weapon.baseId, 'blade1');
 });
 
 test('두 번 저장하면 첫 번째가 .bak에 남고, 본 파일이 손상되면 .bak을 불러온다', () => {
@@ -42,12 +42,12 @@ test('옛 저장(v1)을 이주하고, 고장 난 아이템은 버린다', () => 
   st.m.set('ashen.save', readFileSync(new URL('./fixtures/save_v1.json', import.meta.url), 'utf8'));
   const d = s.load();
   assert.equal(d.v, SAVE_VERSION); assert.deepEqual(d.scrolls, { enh: 0, prot: 0 }); assert.equal(d.floorBest, 1);
-  assert.equal(d.bag.filter(Boolean).length, 1); assert.equal(d.equip.weapon.up, 2); assert.match(warn, /고장 난 아이템 1개/);
+  assert.equal(d.bag.filter(Boolean).length, 1); assert.equal(d.equip.weapon.up, 2); assert.equal(d.experience, 0); assert.match(warn, /고장 난 아이템 1개/);
 });
 
 test('이상한 숫자는 고친다(음수 금화, 문자열)', () => {
-  const st = fake(), s = createSave(st); st.m.set('ashen.save', JSON.stringify({ v: 2, gold: -50, scrolls: { enh: 'x' }, bag: 'no', equip: null }));
-  const d = s.load(); assert.equal(d.gold, 0); assert.equal(d.scrolls.enh, 0); assert.deepEqual(d.bag, []);
+  const st = fake(), s = createSave(st); st.m.set('ashen.save', JSON.stringify({ v: 3, gold: -50, experience: -50, scrolls: { enh: 'x' }, bag: 'no', equip: null }));
+  const d = s.load(); assert.equal(d.gold, 0); assert.equal(d.experience, 0); assert.equal(d.scrolls.enh, 0); assert.deepEqual(d.bag, []);
 });
 
 test('저장 공간이 꽉 차서 쓰기가 실패하면 알리고 게임은 계속된다', () => {
