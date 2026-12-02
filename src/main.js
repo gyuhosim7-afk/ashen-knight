@@ -119,6 +119,7 @@ function blood(pos) {
 let msgTimer = 0;
 function message(text, sec = 2, color = '') { $('msg').textContent = text; $('msg').style.color = color || ''; $('msg').style.opacity = 1; msgTimer = sec; }
 const juice = makeJuice(() => Settings.get().shake);
+for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, () => sfx.unlock(), { once: true, capture: true });
 const flashK = () => Settings.get().reduceFlash ? 0.3 : 1;
 
 // 칼 궤적
@@ -324,7 +325,7 @@ class Enemy {
     if (this.hp <= 0) this.die();
   }
   die() {
-    Tokens.give(this.id); juice.addTrauma(0.12);
+    Tokens.give(this.id); juice.addTrauma(0.12); sfx.enemyDie();
     this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
     if (Math.random() < 0.22) spawnPickup(this.pos.clone());
     Loot.dropFrom(this);
@@ -470,13 +471,13 @@ function hitPlayer(dmg, src, at) {
     if (Inv.equip.shield && player.blockT < 0.22 && !src.T?.ranged) {
       floatText(player.pos, '패링!', 'crit'); spark(player.pos.clone().setY(1.2).addScaledVector(toSrc, 0.7), 0xfff0b0, 2.2);
       if (src.state !== 'dead') { src.state = 'stun'; src.t = 0; src.vel.addScaledVector(toSrc, 6); }
-      juice.feedback('medium'); return;
+      juice.feedback('medium'); sfx.parry(); return;
     }
-    dmg = Math.ceil(dmg * (Inv.equip.shield ? 0.2 : 0.5));
+    sfx.block(); dmg = Math.ceil(dmg * (Inv.equip.shield ? 0.2 : 0.5));
     spark(player.pos.clone().setY(1.1).addScaledVector(toSrc, 0.6), 0xd0e0ff, 1.4);
     player.knock.addScaledVector(toSrc, -3);
   } else {
-    player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); juice.addTrauma(0.35);
+    player.hurtT = 0.2; player.knock.addScaledVector(toSrc, -5); juice.addTrauma(0.35); sfx.hurt();
     if (player.state === 'move') { player.state = 'hurt'; player.t = 0; knight.play('impact_2', { fade: 0.06, ts: 1.7, once: true }); }
   }
   dmg = damageTaken(dmg, stats.def);
@@ -500,7 +501,7 @@ function playerAttackHit(atk) {
     floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
     spark(e.pos.clone().setY(e.T.h * 0.6), 0xc83010, 1.0); blood(e.pos.clone().setY(e.T.h * 0.6));
   }
-  if (any) juice.feedback(atk.heavy ? 'large' : anyCrit ? 'medium' : 'small');
+  if (any) { juice.feedback(atk.heavy ? 'large' : anyCrit ? 'medium' : 'small'); sfx.hit(atk.heavy || anyCrit); }
 }
 
 function shieldBash() {
@@ -513,7 +514,7 @@ function shieldBash() {
     any = true; e.hurt(12, player.pos, true); if (e.state !== 'dead') { e.state = 'stun'; e.t = 0; e.vel.addScaledVector(f, 9); }
     floatText(e.pos.clone().setY(e.T.h - 1.6), '기절', 'info'); spark(e.pos.clone().setY(e.T.h * 0.55), 0xffe0a0, 1.8);
   }
-  if (any) juice.feedback('medium');
+  if (any) { juice.feedback('medium'); sfx.hit(true); }
 }
 function faceToward(dirX, dirZ) { player.face = Math.atan2(dirX, dirZ); }
 const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -532,7 +533,7 @@ function aimDirection() {
   return best || f;
 }
 function startAttack(idx) {
-  const a = ATTACKS[idx];
+  const a = ATTACKS[idx]; sfx.swing(a.heavy);
   player.state = 'attack'; player.t = 0; player.combo = idx; player.queued = false; player.didHit = false; player.hitSet.clear();
   const d = aimDirection(); if (d) faceToward(d.x, d.z);
   player.atkTs = a.ts * stats.spd * (1 + stats.atkspd / 100);
@@ -560,7 +561,7 @@ function updatePlayer(dt) {
 
   // 구르기
   if (input.roll && p.state !== 'roll' && (p.state !== 'attack' || knight.clipTime > ATTACKS[p.combo].hit) && (p.state !== 'hurt' || p.t > 0.15)) {
-    input.roll = false; p.state = 'roll'; p.t = 0;
+    input.roll = false; p.state = 'roll'; p.t = 0; sfx.roll();
     const d = wantMove ? camDir(input.move) : new THREE.Vector3(Math.sin(p.face), 0, Math.cos(p.face));
     p.rollDir.set(d.x, d.z); faceToward(d.x, d.z);
     knight.play('roll', { fade: 0.08, ts: 3.3, from: 0.1, once: true }); // 동작 0.1~1.7초 구간(구르는 부분)만 0.5초에 재생
@@ -753,6 +754,7 @@ let last = performance.now(), elapsed = 0;
 window.__ak = { juice, Settings, get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  sfx.setCombat(dt, enemies.reduce((n, e) => n + (e.perc.state === 'chase' && e.state !== 'dead' ? 1 : 0), 0));
   dt *= juice.update(dt);   // 히트스톱은 실제 시간 기준
   elapsed += dt;
   updatePlayer(dt); knight.update(dt);

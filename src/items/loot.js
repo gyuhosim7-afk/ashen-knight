@@ -98,7 +98,7 @@ export const Loot = {
     });
   },
   openChest(c) {
-    c.opened = true; c.label.remove(); c.label = null;
+    c.opened = true; c.label.remove(); c.label = null; this.ctx.sfx?.chest();
     const floor = this.ctx.getFloor(), st = this.ctx.stats();
     const n = 1 + (Math.random() < 0.35 ? 1 : 0);
     for (let i = 0; i < n; i++) this.dropItem(c.pos, rollItem({ floor, rarity: rollRarity('chest', floor, st.itemf), src: 'chest' }), 1.6);

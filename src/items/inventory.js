@@ -70,7 +70,7 @@ export const Inv = {
   // ---------- 화면 ----------
   toggle(force) {
     this.open = force === undefined ? !this.open : force;
-    $('inv').classList.toggle('hidden', !this.open); this.tip(null);
+    sfx.ui(); $('inv').classList.toggle('hidden', !this.open); this.tip(null);
     if (this.open) { this.render(); document.exitPointerLock?.(); }
     this.onToggle(this.open);
   },
