@@ -138,3 +138,9 @@
 - 두 손 무기(`twoHand`)는 `TWO_HAND` 공격표와 `tools/anim_libs/axe_lib.glb` 동작을 써요(`setHands`).
 - 모델은 장비가 바뀔 때 `getModel`로 하나씩 불러와요(처음에 20개를 다 받지 않음).
 - 아직 없음: 강화(`up` 값은 이미 있고 능력치에 +10%씩 반영), 마을, 계정 저장, 투구·갑옷의 보이는 모습.
+
+## 던전 짓는 법 (L0.2부터)
+- `src/dungeon.js`: 칸 3m, 방과 복도를 만들고 `buildMeshes(d, M)`이 칸마다 바닥 타일, 칸 가장자리마다 벽, 꼭짓점마다 기둥을 놓아요. 4칸씩 묶어서(InstancedMesh) 화면 밖은 그리지 않아요.
+- 조각은 `dk_floor.glb`(floor_tile, pillar, stairs, pedestal), `dk_walls.glb`(wall, doorway), `dk_wallprops.glb`(wall_torch, wall_shield, torch), `dk_props.glb`(bookshelf, table, stool, potion_hp, potion_mana). 이름으로 찾아요. 아직 안 쓴 조각: doorway, stairs, pedestal, 책장·탁자·의자·포션.
+- 조각 변환 방법: Unity용 FBX를 `FBXLoader`로 읽어 cm는 ×0.01, 발바닥 y=0, 가운데 정렬, 텍스처 TGA→jpg 1024, 벽은 면 수를 40%로 줄임(`gltf-transform simplify`). 원본 zip은 주인 드라이브에 있어요.
+- 벽 구멍: 벽·기둥·벽횃불 재질에 셰이더를 넣어, 카메라와 캐릭터를 잇는 선 가까이는 점점이 사라져요(`cut` 유니폼).

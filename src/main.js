@@ -7,7 +7,7 @@ import { Knight, KNIGHT_HEIGHT, mountSword } from './knight.js';
 import { Inv } from './items/inventory.js';
 import { Loot } from './items/loot.js';
 import { baseOf } from './data/items.js';
-import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders } from './dungeon.js';
+import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders, cut } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
 const MODEL_DIR = 'assets/models/';
@@ -74,7 +74,7 @@ const PROPS = [
 const HERO = 'hero_knight.glb';
 const WEAPONS = [...new Set(Object.values(ENEMY_TYPES).map(t => t.weapon).filter(Boolean))];
 const ENV = ['brazier', 'stone-column', 'sarcophagus', 'wine_barrel_01', 'wooden_crate_01', 'wooden_crate_02', 'wooden_bucket_01', 'rock_moss_set_01', 'tree_stump_01', 'dead_tree_trunk'].map(k => `env_${k}.glb`);
-const FILES = [HERO, ...WEAPONS, ...ENV, 
+const FILES = [HERO, ...WEAPONS, ...ENV, 'dk_floor.glb', 'dk_walls.glb', 'dk_wallprops.glb', 
   'prop_summoners_crimson-runed-circle.glb', ...Object.values(ENEMY_TYPES).map(t => t.file), ...PROPS.map(p => p[0])];
 
 const manager = new THREE.LoadingManager();
@@ -633,7 +633,8 @@ const DECOR_W = DECOR.flatMap(d => Array(d[4]).fill(d));
 function buildFloor(n) {
   clearFloor(); floor = n; floorKills = 0; portalOpen = false;
   const d = generate(Date.now() ^ (n * 7919)); grid = d.grid; const r = d.rand;
-  level = buildMeshes(d); scene.add(level);
+  const built = buildMeshes(d, M); level = built.group; scene.add(level);
+  for (const tp of built.torches) { const f = glowSprite(fireTex, 1.1); f.position.copy(tp); level.add(f); braziers.push({ pos: f.position, s: f, ph: r() * 10 }); }
   const rooms = d.rooms;
   const start = toWorld(rooms[0].cx, rooms[0].cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
   // 소품과 화로
@@ -648,12 +649,16 @@ function buildFloor(n) {
     const nDecor = 3 + Math.floor(r() * 4) + (rm.w * rm.h > 49 ? 2 : 0);
     for (let k = 0; k < nDecor; k++) {
       const [file, sc, solid, where] = DECOR_W[Math.floor(r() * DECOR_W.length)];
-      if (where === 'inside' && (rm.w < 6 || rm.h < 6)) continue;
-      let i, j;
-      if (where === 'inside') { i = rm.x + 2 + Math.floor(r() * (rm.w - 4)); j = rm.y + 2 + Math.floor(r() * (rm.h - 4)); }
-      else { const horiz = r() < 0.5; i = horiz ? rm.x + Math.floor(r() * rm.w) : (r() < 0.5 ? rm.x : rm.x + rm.w - 1); j = horiz ? (r() < 0.5 ? rm.y : rm.y + rm.h - 1) : rm.y + Math.floor(r() * rm.h); }
-      const pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 0.7, 0, (r() - 0.5) * 0.7));
-      if (i === rooms[0].cx && j === rooms[0].cy) continue;
+      if (where === 'inside' && (rm.w < 4 || rm.h < 4)) continue;
+      let pos;
+      if (where === 'inside') { pos = toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2))).add(new THREE.Vector3((r() - 0.5) * 1.2, 0, (r() - 0.5) * 1.2)); }
+      else {
+        const horiz = r() < 0.5, neg = r() < 0.5;
+        const i = horiz ? rm.x + Math.floor(r() * rm.w) : (neg ? rm.x : rm.x + rm.w - 1), j = horiz ? (neg ? rm.y : rm.y + rm.h - 1) : rm.y + Math.floor(r() * rm.h);
+        const out = horiz ? new THREE.Vector3(0, 0, neg ? -1 : 1) : new THREE.Vector3(neg ? -1 : 1, 0, 0), tan = horiz ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+        pos = toWorld(i, j).addScaledVector(out, CELL / 2 - 0.75).addScaledVector(tan, (r() - 0.5) * 1.6);
+      }
+      if (pos.distanceTo(toWorld(rooms[0].cx, rooms[0].cy)) < 1.6) continue;
       const m = placeProp(file, pos, r() * 6.28, level, sc, true);
       const rad = Math.max(m.userData.size.x, m.userData.size.z) * 0.5;
       if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + rad + 0.25)) { level.remove(m); continue; }
@@ -667,7 +672,7 @@ function buildFloor(n) {
         placed.push({ x: pos.x, z: pos.z, r: 0.6 }); Loot.addChest(pos, r() * 6.28); break;
       }
     }
-    const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(0.45, 0, 0.45));
+    const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(-0.1, 0, -0.1));
     const bz = placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
     colliders.push({ x: corner.x, z: corner.z, r: 0.35 });
     const fire = glowSprite(fireTex, 1.6); fire.position.copy(corner).setY(1.55); level.add(fire);
@@ -734,6 +739,7 @@ function frame(now) {
   camera.position.copy(eye);
   if (shake > 0) { shake -= dt; camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; }
   camera.lookAt(camTarget.x + right.x * cam.shoulder * 0.8 + fwd.x * 3.6, 1.0, camTarget.z + right.z * cam.shoulder * 0.8 + fwd.z * 3.6);
+  cut.uCam.value.copy(camera.position); cut.uPlayer.value.copy(player.pos).setY(1.3);
   torch.position.set(player.pos.x, 3.2, player.pos.z + 1.2);
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').style.opacity = 0; }
   renderer.render(scene, camera);
