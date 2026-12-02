@@ -96,7 +96,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 #enh { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #000b; z-index: 25; }
 .enhbox { width: min(420px, 92vw); padding: 18px 20px; background: linear-gradient(#2a2016, #140e09); border: 2px solid #9a7840; border-radius: 6px; text-align: center; color: #e8d6a8; }
 #enhItem { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 12px; border-radius: 8px; padding: 10px; }
-.enhcell { width: 84px; height: 84px; } .enhcell .it { font-size: 40px; } .enhname { font-size: 17px; font-weight: bold; }
+.enhcell { width: 168px; height: 168px; } .enhcell .it { font-size: 72px; border-width: 3px; border-radius: 8px; } .enhcell .it em { font-size: 22px; right: 8px; top: 4px; } .enhname { font-size: 17px; font-weight: bold; }
 .enhup { font-size: 24px; margin-bottom: 6px; } .enhup b { color: #ffd84a; font-size: 30px; }
 #enhInfo { line-height: 1.7; font-size: 15px; } #enhInfo .bad { color: #ff7a6a; }
 #enhProt { display: block; margin: 8px 0; font-size: 14px; color: #8fffb0; cursor: pointer; }
