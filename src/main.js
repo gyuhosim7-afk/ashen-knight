@@ -12,6 +12,7 @@ import { Settings } from './core/settings.js';
 import { Screens } from './core/screens.js';
 import { makeAdaptive, makePool } from './core/perf.js';
 import { SettingsPanel } from './ui/settingsPanel.js';
+import { HelpPanel } from './ui/helpPanel.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
 import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
@@ -196,9 +197,9 @@ const zoomBanner = document.createElement('div'); zoomBanner.id = 'zoomBanner'; 
 zoomBanner.textContent = '화면이 확대돼 있어요. 두 손가락을 모아서 줄여 주세요'; document.body.appendChild(zoomBanner);
 window.visualViewport?.addEventListener('resize', () => zoomBanner.classList.toggle('hidden', !zoomed()));
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => { if (!zoomed()) e.preventDefault(); });
-document.addEventListener('touchmove', e => { if (!zoomed() && !e.target.closest?.('#inv, #settings')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (!zoomed() && !e.target.closest?.('#inv, #settings, #help')) e.preventDefault(); }, { passive: false });
 let lastTouchEnd = 0;
-document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 350 && !e.target.closest?.('#inv, #settings')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouchEnd < 350 && !e.target.closest?.('#inv, #settings, #help')) e.preventDefault(); lastTouchEnd = n; }, { passive: false });
 document.addEventListener('dblclick', e => e.preventDefault());
 
 // 터치: 왼쪽 절반 아무데나 누르면 조이스틱
@@ -851,7 +852,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-SettingsPanel.init();
+SettingsPanel.init(); HelpPanel.init(isTouch);
 Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;

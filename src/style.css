@@ -122,7 +122,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 
 /* ---- 8: UI 크기·설정창·등급 기호 ---- */
 #hud, #inv { zoom: var(--uiz, 1); }
-#gear { pointer-events: auto; font-size: 20px; line-height: 1; color: #f3e3bd; background: #1a130dcc; border: 1px solid #b08a4a; border-radius: 4px; padding: 2px 8px; margin-left: 8px; cursor: pointer; }
+#gear, #helpBtn { pointer-events: auto; font-size: 20px; line-height: 1; color: #f3e3bd; background: #1a130dcc; border: 1px solid #b08a4a; border-radius: 4px; padding: 2px 8px; margin-left: 8px; cursor: pointer; }
 #settings { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000b; z-index: 40; zoom: var(--uiz, 1); }
 .setbox { width: min(520px, 94vw); max-height: 94vh; overflow: auto; background: linear-gradient(#241b14, #130d09); border: 2px solid #7a5c34; border-radius: 6px; box-shadow: 0 0 40px #000; padding: 14px 18px; }
 .setrow { display: flex; align-items: center; gap: 12px; margin: 10px 0; font-size: 18px; color: #e8d6a8; }
@@ -138,3 +138,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 #perf { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 6px 10px; font: 14px/1.4 monospace; color: #9fff9f; background: #000b; border: 1px solid #2a5a2a; z-index: 60; pointer-events: none; }
 #zoomBanner { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 70; padding: 10px 18px; font-size: 18px; color: #fff; background: #8a2a1ccc; border: 1px solid #f0d28a; border-radius: 6px; pointer-events: none; }
+#help { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000b; z-index: 45; zoom: var(--uiz, 1); }
+.hrow { display: flex; gap: 14px; margin: 7px 0; font-size: 17px; color: #e8d6a8; } .hrow b { width: 96px; flex: none; color: #f2c04a; }
+.hgoal { margin-top: 12px; padding-top: 8px; border-top: 1px solid #ffffff22; font-size: 16px; color: #d8c8a0; } .hgoal b { color: #f2c04a; } .hgoal p { margin: 5px 0; }
+#helpBtn { font-size: 18px; font-weight: bold; }
+@media (max-height: 460px) { #help .hrow { margin: 2px 0; font-size: 15px; } #help .hgoal { font-size: 14px; margin-top: 6px; } #help .hgoal p { margin: 2px 0; } #help .setbox { padding: 8px 14px; } #help .invhead { margin-bottom: 4px; } }
