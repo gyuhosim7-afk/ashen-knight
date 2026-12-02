@@ -76,7 +76,6 @@ for(const [x,z] of [[-34,-30],[34,-30],[-35,28],[35,29],[-13,35],[14,35]])tree(x
 function lamp(x,z){const g=new THREE.Group();g.position.set(x,0,z);townGroup.add(g);cyl(g,iron,0,2.1,0,.12,.18,4.2,8);box(g,iron,0,4.2,0,.8,.15,.8);cyl(g,gold,0,4.65,0,.45,.35,.75,8);sphere(g,glass,0,4.7,0,.28);const l=new THREE.PointLight(0xffa45b,85,14,2);l.position.set(x,4.8,z);townGroup.add(l);}
 for(const [x,z] of [[-7,-28],[7,-28],[-7,28],[7,28],[-30,0],[30,0],[-18,0],[18,0]])lamp(x,z);
 // existing game props reused from assets/models
-const loader=new GLTFLoader();loader.setMeshoptDecoder(MeshoptDecoder);
 const propFiles=['env_brazier.glb','env_stone-column.glb','env_wine_barrel_01.glb','env_wooden_crate_01.glb','env_wooden_crate_02.glb','env_wooden_bucket_01.glb','env_tree_stump_01.glb','env_rock_moss_set_01.glb'];
 const propPositions={
  'env_brazier.glb':[[-16,-6],[16,-6],[-16,8],[16,8]],
@@ -88,7 +87,7 @@ const propPositions={
  'env_tree_stump_01.glb':[[-34,-25],[34,25]],
  'env_rock_moss_set_01.glb':[[-37,0],[37,0],[-35,18],[35,-18]]
 };
-async function loadProps(){for(const f of propFiles){try{const gltf=await loader.loadAsync('assets/models/'+f);for(const [x,z] of propPositions[f]||[]){const o=gltf.scene.clone(true);o.position.set(x,0,z);o.scale.setScalar(f.includes('rock')?1.35:1);townGroup.add(o);}}catch(e){console.warn('Prop skipped',f,e);}}}
+function loadProps(){for(const f of propFiles){const model=models[f];if(!model)continue;for(const [x,z] of propPositions[f]||[]){const o=model.clone(true);o.position.set(x,0,z);o.scale.setScalar(f.includes('rock')?1.35:1);townGroup.add(o);}}}
  loadProps();
  const obstacles=[[-23,-17,6.9,5.9],[22,-18,7.4,6.4],[-23,17,6.4,5.9],[22,17,6.9,5.9],[0,32,7.4,5.9]];
  const trees=[[-34,-30],[34,-30],[-35,28],[35,29],[-13,35],[14,35]];
