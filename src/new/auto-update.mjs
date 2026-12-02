@@ -1,5 +1,5 @@
 // 새 버전을 감지하고 안전한 시점에 페이지를 자동으로 다시 연다.
-export const CURRENT_APP_VERSION = '2026.12.03.7';
+export const CURRENT_APP_VERSION = '2026.12.03.8';
 
 export function isNewerVersion(remoteVersion, currentVersion = CURRENT_APP_VERSION) {
   const parse = value => {
