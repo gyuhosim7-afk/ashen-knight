@@ -1150,7 +1150,7 @@ function enterDungeon() {
   cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
   buildFloor(Inv.checkpoint?.floor || floor || 1); camTarget.copy(player.pos); updateHud(); updateGoldHud();
 }
-$('townLaunch')?.addEventListener('click', event => { event.preventDefault(); enterTown(); });
+$('townLaunch')?.addEventListener('click', event => { event.preventDefault(); enterTown(); autoUpdater?.check().then(() => autoUpdater?.tryApply()); });
 $('townEnter')?.addEventListener('click', enterDungeon);
 Inv.onChange = st => { applyEquip(st); refreshTownPanel(); };
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
