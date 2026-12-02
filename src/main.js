@@ -9,6 +9,8 @@ import { Loot } from './items/loot.js';
 import { sfx } from './core/sfx.js';
 import { makeJuice } from './core/juice.js';
 import { Settings } from './core/settings.js';
+import { Screens } from './core/screens.js';
+import { SettingsPanel } from './ui/settingsPanel.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
 import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
@@ -157,7 +159,9 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE') input.skill = true;
   if (e.code === 'KeyI') { Inv.toggle(); }
   if (e.code === 'KeyF' && !Inv.open) Loot.interact();
-  if (e.code === 'Escape' && Inv.open) Inv.toggle(false);
+  if (e.code === 'Escape') Screens.back();                      // 맨 위 창부터 하나씩 닫기
+  if (e.code === 'KeyO') SettingsPanel.toggle();
+  if (e.code === 'Enter' && Screens.top === 'enh' && !$('enhGo').disabled) $('enhGo').click();
   if (e.key === 'Alt') { input.alt = true; e.preventDefault(); }
   if (e.code === 'Space' || e.code === 'KeyL') { input.roll = true; e.preventDefault(); }
 });
@@ -333,6 +337,7 @@ class Enemy {
   }
   setFlash(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
   update(dt) {
+    if (dt <= 0) return true;   // 일시정지 중에는 아무것도 하지 않는다
     const T = this.T, p = this.pos; this.t += dt;
     if (this.state === 'dead') {
       if (this.rigged) { this.mixer.update(dt); if (this.t > 2.7) this.body.position.y = -(this.t - 2.7) * 0.8; }
@@ -755,7 +760,8 @@ window.__ak = { juice, Settings, get beats() { return beats; }, get grid() { ret
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   sfx.setCombat(dt, enemies.reduce((n, e) => n + (e.perc.state === 'chase' && e.state !== 'dead' ? 1 : 0), 0));
-  dt *= juice.update(dt);   // 히트스톱은 실제 시간 기준
+  dt *= juice.update(dt);
+  if (Screens.paused) dt = 0;                                    // 창이 열려 있으면 게임은 멈춘다   // 히트스톱은 실제 시간 기준
   elapsed += dt;
   updatePlayer(dt); knight.update(dt);
   enemies = enemies.filter(e => e.update(dt));
@@ -792,6 +798,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+SettingsPanel.init();
 Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;

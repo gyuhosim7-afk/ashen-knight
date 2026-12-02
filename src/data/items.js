@@ -2,10 +2,10 @@
 // 숫자를 고치려면 이 파일만 보면 돼요.
 
 export const RARITY = [
-  { id: 'normal', name: '일반', color: '#d8d8d8', hex: 0xd8d8d8, affixes: [0, 0], beam: false },
-  { id: 'magic', name: '마법', color: '#6fa8ff', hex: 0x6fa8ff, affixes: [1, 2], beam: true },
-  { id: 'rare', name: '희귀', color: '#ffd84a', hex: 0xffd84a, affixes: [3, 4], beam: true },
-  { id: 'unique', name: '유니크', color: '#ff8a2a', hex: 0xff8a2a, affixes: [4, 5], beam: true },
+  { id: 'normal', mark: '', name: '일반', color: '#d8d8d8', hex: 0xd8d8d8, affixes: [0, 0], beam: false },
+  { id: 'magic', mark: '◆', name: '마법', color: '#6fa8ff', hex: 0x6fa8ff, affixes: [1, 2], beam: true },
+  { id: 'rare', mark: '★', name: '희귀', color: '#ffd84a', hex: 0xffd84a, affixes: [3, 4], beam: true },
+  { id: 'unique', mark: '✦', name: '유니크', color: '#ff8a2a', hex: 0xff8a2a, affixes: [4, 5], beam: true },
 ];
 
 export const SLOTS = {

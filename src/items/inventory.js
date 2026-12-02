@@ -2,6 +2,7 @@
 import { SLOTS, RARITY, describe, itemTitle, baseOf, computeStats, starterEquip, setNextId, nextId, isValidItem } from '../data/items.js';
 import { Save } from '../core/save.js';
 import { sfx } from '../core/sfx.js';
+import { Screens } from '../core/screens.js';
 import { MAX_UP, TABLE, cost, failText, tryEnhance, BONUS_PER_UP } from '../data/enhance.js';
 
 const BAG_SIZE = 30;
@@ -71,7 +72,7 @@ export const Inv = {
   toggle(force) {
     this.open = force === undefined ? !this.open : force;
     sfx.ui(); $('inv').classList.toggle('hidden', !this.open); this.tip(null);
-    if (this.open) { this.render(); document.exitPointerLock?.(); }
+    if (this.open) { this.render(); document.exitPointerLock?.(); Screens.add('inv', () => this.toggle(false)); } else { Screens.remove('inv'); Screens.remove('enh'); }
     this.onToggle(this.open);
   },
   buildDom() {
@@ -91,7 +92,7 @@ export const Inv = {
     const t = $('tip'); if (!it) { t.classList.add('hidden'); return; }
     const r = RARITY[it.rarity];
     const ic = iconOf(baseOf(it));
-    let h = (ic ? `<img class="tipimg" src="${ic}" alt="" draggable="false">` : '') + `<div class="tt" style="color:${r.color}">${itemTitle(it)}</div><div class="tr" style="color:${r.color}">${r.name} ${SLOTS[it.slot].name}</div>`;
+    let h = (ic ? `<img class="tipimg" src="${ic}" alt="" draggable="false">` : '') + `<div class="tt" style="color:${r.color}">${itemTitle(it)}</div><div class="tr" style="color:${r.color}">${r.mark} ${r.name} ${SLOTS[it.slot].name}</div>`;
     if (it.up) h += `<div class="tl enhl">강화 +${it.up} (기본 능력치 +${Math.round(it.up * BONUS_PER_UP * 100)}%)</div>`;
     for (const l of describe(it)) h += `<div class="tl ${l.c}">${l.t}</div>`;
     if (compareTo) {
@@ -105,8 +106,8 @@ export const Inv = {
   },
   // ---------- 강화 ----------
   enhItem() { const t = this.enhTarget; if (!t) return null; return t.slot ? this.equip[t.slot] : this.bag[t.bag]; },
-  openEnh(t) { this.enhTarget = t; this.busy = false; $('enhMsg').textContent = ''; $('enhMsg').className = ''; $('enhItem').className = ''; $('enh').classList.remove('hidden'); this.renderEnh(); },
-  closeEnh() { if (this.busy) return; this.enhTarget = null; $('enh').classList.add('hidden'); this.render(); },
+  openEnh(t) { this.enhTarget = t; this.busy = false; $('enhMsg').textContent = ''; $('enhMsg').className = ''; $('enhItem').className = ''; $('enh').classList.remove('hidden'); Screens.add('enh', () => this.closeEnh()); this.renderEnh(); },
+  closeEnh() { if (this.busy) return; this.enhTarget = null; $('enh').classList.add('hidden'); Screens.remove('enh'); this.render(); },
   renderEnh() {
     const it = this.enhItem(); if (!it) { this.closeEnh(); return; }
     const n = it.up + 1, r = RARITY[it.rarity];
@@ -184,6 +185,6 @@ export const Inv = {
   cell(it) {
     const r = RARITY[it.rarity], b = baseOf(it);
     const inner = b.model ? `<img src="${iconOf(b)}" alt="" draggable="false">` : `<span>${SLOTS[it.slot].icon}</span>`;
-    return `<div class="it${it.up >= 7 ? ' up7' : it.up >= 4 ? ' up4' : ''}" style="border-color:${r.color};color:${r.color}">${inner}${it.up ? `<em>+${it.up}</em>` : ''}</div>`;
+    return `<div class="it${it.up >= 7 ? ' up7' : it.up >= 4 ? ' up4' : ''}" style="border-color:${r.color};color:${r.color}">${inner}${r.mark ? `<b class="rm" aria-hidden="true">${r.mark}</b>` : ''}${it.up ? `<em>+${it.up}</em>` : ''}</div>`;
   },
 };

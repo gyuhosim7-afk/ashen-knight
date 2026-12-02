@@ -71,7 +71,7 @@ export const Loot = {
       g.add(beam);
     }
     this.ctx.scene.add(g);
-    const label = document.createElement('div'); label.className = 'ilabel'; label.style.color = r.color; label.textContent = itemTitle(item);
+    const label = document.createElement('div'); label.className = 'ilabel'; label.style.color = r.color; label.textContent = (r.mark ? r.mark + ' ' : '') + itemTitle(item);
     this.ctx.labels.appendChild(label);
     const e = { obj: g, item, holder, beam, label, t: Math.random() * 6 };
     this.items.push(e);
