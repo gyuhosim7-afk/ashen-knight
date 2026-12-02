@@ -10,6 +10,7 @@ import { sfx } from './core/sfx.js';
 import { makeJuice } from './core/juice.js';
 import { Settings } from './core/settings.js';
 import { Screens } from './core/screens.js';
+import { makeAdaptive, makePool } from './core/perf.js';
 import { SettingsPanel } from './ui/settingsPanel.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
@@ -25,7 +26,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 // ---------- 렌더러 ----------
 const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));   // 아래 frame에서 자동 조절
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -89,33 +90,37 @@ for (const f of FILES) M[f].traverse(o => { if (o.isMesh) { o.castShadow = false
 // ---------- 효과 ----------
 const labels = $('labels');
 const fx = []; // {update(dt)->bool alive}
+const _wp = new THREE.Vector3();
 function worldToScreen(v) {
-  const p = v.clone().project(camera);
+  const p = _wp.copy(v).project(camera);
   return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight, vis: p.z < 1 };
 }
+const dmgPool = makePool(() => { const el = document.createElement('div'); labels.appendChild(el); return el; });
 function floatText(pos, text, cls) {
-  const el = document.createElement('div'); el.className = 'dmg ' + (cls || ''); el.textContent = text; labels.appendChild(el);
+  const el = dmgPool.get(); el.className = 'dmg ' + (cls || ''); el.textContent = text; el.style.display = '';
   const p = pos.clone(); p.y += 2; const jx = (Math.random() - 0.5) * 0.6; let t = 0;
   fx.push({ update(dt) {
     t += dt; p.y += dt * 1.6; const s = worldToScreen(p);
     el.style.left = (s.x + jx * 40) + 'px'; el.style.top = s.y + 'px'; el.style.opacity = String(Math.min(1, 2.2 - t * 2.4));
-    if (t > 0.9) { el.remove(); return false; } return true;
+    if (t > 0.9) { el.style.display = 'none'; dmgPool.put(el); return false; } return true;
   } });
 }
+const sparkPool = makePool(() => glowSprite(fireTex, 1, 0xffffff));
 function spark(pos, color = 0xffd090, size = 1.2) {
-  const s = glowSprite(fireTex, size, color); s.position.copy(pos); scene.add(s); let t = 0;
+  const s = sparkPool.get(); s.material.color.setHex(color); s.material.opacity = 1; s.scale.setScalar(size); s.position.copy(pos); scene.add(s); let t = 0;
   fx.push({ update(dt) { t += dt; s.scale.setScalar(size * (1 + t * 4)); s.material.opacity = 1 - t / 0.25;
-    if (t > 0.25) { scene.remove(s); s.material.dispose(); return false; } return true; } });
+    if (t > 0.25) { scene.remove(s); sparkPool.put(s); return false; } return true; } });
 }
 // 피 튀김: 작은 검붉은 조각들
 const bloodGeo = new THREE.SphereGeometry(0.05, 5, 4), bloodMat = new THREE.MeshBasicMaterial({ color: 0x5a0606 });
+const bloodPool = makePool(() => new THREE.Mesh(bloodGeo, bloodMat));
 function blood(pos) {
   for (let i = 0; i < 7; i++) {
-    const m = new THREE.Mesh(bloodGeo, bloodMat); m.position.copy(pos); scene.add(m);
+    const m = bloodPool.get(); m.scale.set(1, 1, 1); m.position.copy(pos); scene.add(m);
     const v = new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3 + 1, (Math.random() - 0.5) * 4); let t = 0;
     fx.push({ update(dt) { t += dt; v.y -= 12 * dt; m.position.addScaledVector(v, dt);
       if (m.position.y < 0.03) { m.position.y = 0.03; v.set(0, 0, 0); m.scale.set(2.2, 0.2, 2.2); }
-      if (t > 1.5) { scene.remove(m); return false; } return true; } });
+      if (t > 1.5) { scene.remove(m); bloodPool.put(m); return false; } return true; } });
   }
 }
 let msgTimer = 0;
@@ -367,6 +372,8 @@ class Enemy {
     // 밀려남
     if (this.vel.lengthSq() > 0.01) { moveCircle(grid, p, this.vel.x * dt, this.vel.z * dt, T.r); this.vel.multiplyScalar(Math.pow(0.002, dt)); }
     const to = player.pos.clone().sub(p).setY(0); const dist = to.length(); to.normalize();
+    const far = dist > 30;                  // 멀리 있는 몹은 그리지도, 움직이지도 않는다
+    this.root.visible = !far;
     // 인식: 0.15초마다 시야 확인(5~10Hz), 반응 지연과 포기 여유는 perc가 관리
     this.senseT -= dt;
     if (this.senseT <= 0) { this.senseT = 0.15; this.seen = player.hp > 0 && dist < 16 && losClear(grid, p.x, p.z, player.pos.x, player.pos.z); }
@@ -428,7 +435,7 @@ class Enemy {
       if (this.state === 'idle') this.play(moving ? (T.speed > 3 ? 'run' : 'walk') : 'idle', { ts: moving ? Math.max(0.7, T.speed / 2.2) : 1 });
       else if (this.state === 'stun') this.play('idle', { ts: 0.4 });
       else if (this.state === 'strike' && !T.ranged) { /* 베기 동작을 끝까지 */ }
-      this.mixer.update(dt);
+      if (!far) this.mixer.update(dt);
       this.body.position.set(0, 0, 0); this.body.rotation.set(0, 0, 0);
     } else {
       // 걷는 흔들림
@@ -658,7 +665,7 @@ function clearFloor() {
   for (const e of enemies) { scene.remove(e.root); e.bar.remove(); }
   for (const pr of projectiles) scene.remove(pr.s);
   for (const pk of pickups) scene.remove(pk.s);
-  enemies = []; projectiles = []; pickups = []; braziers = []; colliders.length = 0; Loot.clear();
+  enemies = []; projectiles = []; pickups = []; braziers = []; nearB = []; colliders.length = 0; Loot.clear();
 }
 function placeProp(file, pos, rot, target, scale = 1, fixed = false) {
   const m = M[file].clone(); m.position.copy(pos); m.rotation.y = rot;
@@ -771,9 +778,17 @@ function updateHud() {
 // ---------- 메인 루프 ----------
 const camTarget = new THREE.Vector3();
 let last = performance.now(), elapsed = 0;
-window.__ak = { juice, Settings, get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
+const basePR = Math.min(devicePixelRatio, isTouch ? 1.5 : 2), adapt = makeAdaptive(), noAdapt = location.search.includes('noadapt');
+const perf = { show: false, upd: 0, rend: 0, fps: 60, el: null };
+window.__ak = { scene, perf, adapt, renderer, juice, Settings, get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
+addEventListener('keydown', e => { if (e.code === 'F3') { e.preventDefault(); perf.show = !perf.show; if (!perf.el) { perf.el = document.createElement('pre'); perf.el.id = 'perf'; document.body.appendChild(perf.el); } perf.el.classList.toggle('hidden', !perf.show); } });
+let brazierT = 0, nearB = [];
 function frame(now) {
-  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const realMs = now - last;
+  let dt = Math.min(0.05, realMs / 1000); last = now;
+  const t0 = performance.now();
+  if (!noAdapt && realMs > 0 && realMs < 500 && adapt.step(realMs, dt)) renderer.setPixelRatio(basePR * adapt.scale);
+  perf.fps += (1000 / Math.max(1, realMs) - perf.fps) * 0.1;
   sfx.setCombat(dt, enemies.reduce((n, e) => n + (e.perc.state === 'chase' && e.state !== 'dead' ? 1 : 0), 0));
   dt *= juice.update(dt);
   if (Screens.paused) dt = 0;                                    // 창이 열려 있으면 게임은 멈춘다   // 히트스톱은 실제 시간 기준
@@ -793,8 +808,8 @@ function frame(now) {
   }
   // 화로 불빛: 가까운 4개만 켠다
   braziers.forEach(b => { b.d = b.pos.distanceToSquared(player.pos); b.s.scale.setScalar(1.2 + Math.sin(elapsed * 9 + b.ph) * 0.12 + Math.sin(elapsed * 23 + b.ph) * 0.06); });
-  const near = braziers.slice().sort((a, b) => a.d - b.d);
-  lightPool.forEach((l, i) => { const b = near[i]; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
+  if ((brazierT -= dt) <= 0 || !nearB.length) { brazierT = 0.25; nearB = braziers.slice().sort((a, b) => a.d - b.d).slice(0, lightPool.length); }
+  lightPool.forEach((l, i) => { const b = nearB[i]; if (b) { l.position.copy(b.pos); l.intensity = 16 + Math.sin(elapsed * 11 + b.ph) * 4; } else l.intensity = 0; });
   // 카메라: 캐릭터 뒤에서 어깨 너머로 본다
   camTarget.lerp(player.pos, Math.min(1, dt * 12));
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
@@ -808,7 +823,11 @@ function frame(now) {
   cut.uCam.value.copy(camera.position); cut.uPlayer.value.copy(player.pos).setY(1.3);
   torch.position.set(player.pos.x, 3.2, player.pos.z + 1.2);
   if (msgTimer > 0) { msgTimer -= dt; if (msgTimer <= 0) $('msg').style.opacity = 0; }
+  const t1 = performance.now();
   renderer.render(scene, camera);
+  const t2 = performance.now();
+  perf.upd += ((t1 - t0) - perf.upd) * 0.1; perf.rend += ((t2 - t1) - perf.rend) * 0.1;
+  if (perf.show && perf.el) { const r = renderer.info.render; perf.el.textContent = `FPS ${perf.fps.toFixed(0)}  갱신 ${perf.upd.toFixed(1)}ms  그리기(CPU) ${perf.rend.toFixed(1)}ms\n호출 ${r.calls}  삼각형 ${(r.triangles / 1000).toFixed(0)}k  몹 ${enemies.length}\n해상도 ${(basePR * adapt.scale).toFixed(2)}x (${(adapt.scale * 100).toFixed(0)}%)`; }
   requestAnimationFrame(frame);
 }
 
@@ -817,6 +836,7 @@ Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r)
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;
 buildFloor(1);
+renderer.compile(scene, camera);   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');

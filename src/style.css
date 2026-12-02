@@ -136,3 +136,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 .it .rm { position: absolute; left: 3px; bottom: 1px; font-size: 14px; line-height: 1; color: inherit; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 :focus-visible { outline: 2px solid #f0d28a; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+#perf { position: fixed; left: 8px; bottom: 8px; margin: 0; padding: 6px 10px; font: 14px/1.4 monospace; color: #9fff9f; background: #000b; border: 1px solid #2a5a2a; z-index: 60; pointer-events: none; }
