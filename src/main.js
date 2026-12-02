@@ -10,6 +10,8 @@ import { sfx } from './core/sfx.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
 import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
+import { losClear } from './world/grid.js';
+import { findPath, makeTokens, makePerception, makeStuck } from './ai/pathfind.js';
 import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders, cut } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
@@ -272,6 +274,8 @@ applyEquip(Inv.stats); player.hp = player.maxHp;
 
 // ---------- 몹 ----------
 let enemies = [], projectiles = [], pickups = [];
+const Tokens = makeTokens(2);   // 한꺼번에 가까이서 때리는 몹은 최대 2마리
+let enemyId = 0;
 class Enemy {
   constructor(typeKey, pos, level) {
     const T = ENEMY_TYPES[typeKey]; this.T = T; this.key = typeKey;
@@ -293,7 +297,8 @@ class Enemy {
     m.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); this.mats.push(o.material); } });
     this.body.add(m); this.root.add(blob(T.h * 0.75));
     scene.add(this.root);
-    this.state = 'idle'; this.t = 0; this.cd = 0.5 + Math.random(); this.aggro = false; this.flashT = 0;
+    this.state = 'idle'; this.t = 0; this.cd = 0.5 + Math.random(); this.flashT = 0;
+    this.id = ++enemyId; this.perc = makePerception(); this.stuck = makeStuck(); this.path = null; this.pathT = 0; this.senseT = Math.random() * 0.15; this.seen = false; this.strafe = Math.random() < 0.5 ? 1 : -1;
     this.vel = new THREE.Vector3(); this.phase = Math.random() * 6; this.stun = 0;
     this.bar = document.createElement('div'); this.bar.className = 'ebar hidden'; this.bar.innerHTML = '<div></div>'; labels.appendChild(this.bar);
   }
@@ -308,7 +313,7 @@ class Enemy {
   }
   hurt(dmg, from, heavy) {
     if (this.state === 'dead') return;
-    this.hp -= dmg; this.aggro = true; this.flashT = 0.15;
+    this.hp -= dmg; this.perc.state = 'chase'; this.perc.t = 0; this.perc.lost = 0; this.perc.last = { x: player.pos.x, z: player.pos.z }; this.flashT = 0.15;
     const dir = this.pos.clone().sub(from).setY(0).normalize();
     this.vel.addScaledVector(dir, heavy ? 9 : 4);
     if (heavy || this.state === 'windup' && Math.random() < 0.3) { this.state = 'stagger'; this.t = 0; this.play('impact_2', { fade: 0.06, ts: 1.8, once: true }); }
@@ -316,6 +321,7 @@ class Enemy {
     if (this.hp <= 0) this.die();
   }
   die() {
+    Tokens.give(this.id);
     this.state = 'dead'; this.t = 0; this.play('death', { fade: 0.1, ts: 1.15, once: true }); kills++; floorKills++; this.bar.remove(); updateHud();
     if (Math.random() < 0.22) spawnPickup(this.pos.clone());
     Loot.dropFrom(this);
@@ -337,9 +343,22 @@ class Enemy {
     // 밀려남
     if (this.vel.lengthSq() > 0.01) { moveCircle(grid, p, this.vel.x * dt, this.vel.z * dt, T.r); this.vel.multiplyScalar(Math.pow(0.002, dt)); }
     const to = player.pos.clone().sub(p).setY(0); const dist = to.length(); to.normalize();
-    if (!this.aggro && dist < 11 && player.hp > 0) this.aggro = true;
+    // 인식: 0.15초마다 시야 확인(5~10Hz), 반응 지연과 포기 여유는 perc가 관리
+    this.senseT -= dt;
+    if (this.senseT <= 0) { this.senseT = 0.15; this.seen = player.hp > 0 && dist < 16 && losClear(grid, p.x, p.z, player.pos.x, player.pos.z); }
+    this.perc.step(dt, this.seen, dist, player.pos);
+    const chasing = this.perc.state === 'chase' && player.hp > 0;
+    if (this.state !== 'windup' && this.state !== 'strike') Tokens.give(this.id);
     this.cd -= dt;
-    let moving = false; const face = Math.atan2(to.x, to.z);
+    // 시야 밖이면 마지막으로 본 자리로 길을 찾아 간다
+    let steer = to, pathing = false;
+    if (chasing && !this.seen && this.perc.last) {
+      this.pathT -= dt;
+      if (!this.path || this.pathT <= 0) { this.path = findPath(grid, p.x, p.z, this.perc.last.x, this.perc.last.z, T.r) || []; this.pathT = 0.6; }
+      while (this.path.length && Math.hypot(this.path[0].x - p.x, this.path[0].z - p.z) < 0.6) this.path.shift();
+      if (this.path.length) { steer = new THREE.Vector3(this.path[0].x - p.x, 0, this.path[0].z - p.z).normalize(); pathing = true; }
+    } else this.path = null;
+    let moving = false; const face = pathing ? Math.atan2(steer.x, steer.z) : Math.atan2(to.x, to.z);
     const turn = (rate) => { let d = face - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.root.rotation.y += d * Math.min(1, rate * dt); };
     let lean = 0, lunge = 0, glow = 0;
     const wasState = this.state;
@@ -357,16 +376,23 @@ class Enemy {
     } else if (this.state === 'strike') {
       const k = this.t / 0.35; lean = 0.45 * (1 - k); lunge = Math.sin(Math.min(1, k) * Math.PI) * 0.4;
       if (this.t > 0.35) { this.state = 'idle'; this.cd = T.cd * (0.8 + Math.random() * 0.4); }
-    } else if (this.aggro && player.hp > 0) {
+    } else if (chasing) {
       turn(6);
       let want = 0;
-      if (T.ranged) { if (dist > 7.5) want = 1; else if (dist < 4.5) want = -0.8; }
-      else if (dist > T.range * 0.85) want = 1;
-      if (want) {
-        moving = true;
-        moveCircle(grid, p, to.x * T.speed * want * dt, to.z * T.speed * want * dt, T.r);
+      let side = 0;
+      if (pathing) want = 1;
+      else if (T.ranged) { if (dist > 7.5) want = 1; else if (dist < 4.5) want = -0.8; }
+      else if (dist > T.range * 0.85) {
+        // 자리표가 없으면 너무 가까이 안 붙고 주위를 돈다
+        if (dist < T.range * 2 && Tokens.size >= Tokens.max && !Tokens.has(this.id)) { side = this.strafe; } else want = 1;
       }
-      if (this.cd <= 0 && dist < T.range) { this.state = 'windup'; this.t = 0; this.play('slash', { fade: 0.1, ts: (T.hitT || 0.58) / T.wind, once: true }); }
+      if (want || side) {
+        moving = true;
+        const sx = side ? -to.z * side : steer.x * want, sz = side ? to.x * side : steer.z * want, k = side ? 0.6 : 1;
+        moveCircle(grid, p, sx * T.speed * k * dt, sz * T.speed * k * dt, T.r);
+      }
+      if (this.stuck.step(dt, p.x, p.z, moving)) { this.path = null; this.pathT = 0; this.strafe *= -1; this.vel.x += -to.z * this.strafe * 2.5; this.vel.z += to.x * this.strafe * 2.5; }
+      if (this.cd <= 0 && dist < T.range && (T.ranged || Tokens.take(this.id))) { this.state = 'windup'; this.t = 0; this.play('slash', { fade: 0.1, ts: (T.hitT || 0.58) / T.wind, once: true }); }
     }
     // 서로 밀어내기
     for (const o of enemies) {
@@ -721,7 +747,7 @@ function updateHud() {
 // ---------- 메인 루프 ----------
 const camTarget = new THREE.Vector3();
 let last = performance.now(), elapsed = 0;
-window.__ak = { get beats() { return beats; }, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
+window.__ak = { get beats() { return beats; }, get grid() { return grid; }, losClear, cam, player, get enemies() { return enemies; }, input, knight, buildFloor };
 function frame(now) {
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (hitStop > 0) { hitStop -= dt; dt *= 0.08; }
