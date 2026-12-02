@@ -54,9 +54,9 @@ function glowSprite(tex, size, color = 0xffffff) {
 
 // ---------- 모델 불러오기 ----------
 const ENEMY_TYPES = {
-  rotwalker: { weapon: 'weapon_dark-blade-02.glb', file: 'rig_undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.6 },
+  rotwalker: { file: 'rig_undead_rotwalker.glb', name: '썩은 보행자', h: 1.75, hp: 42, dmg: 9, speed: 1.7, range: 1.7, r: 0.45, cd: 1.5, wind: 0.7, hitT: 1.0 },
   legion: { weapon: 'weapon_dark-blade-03.glb', file: 'rig_undead_ossuary-legionary.glb', name: '해골 군단병', h: 1.95, hp: 70, dmg: 13, speed: 2.3, range: 2.0, r: 0.5, cd: 1.7, wind: 0.55 },
-  wolf: { file: 'rig_cryptids_gloamwolf.glb', name: '황혼 늑대', h: 1.6, hp: 30, dmg: 7, speed: 4.4, range: 1.6, r: 0.45, cd: 1.1, wind: 0.4 },
+  wolf: { file: 'rig_cryptids_gloamwolf.glb', name: '황혼 늑대', h: 1.6, hp: 30, dmg: 7, speed: 4.4, range: 1.6, r: 0.45, cd: 1.1, wind: 0.65, hitT: 1.25 },
   apostate: { weapon: 'weapon_sigil-sword-08.glb', file: 'rig_fallen_the-apostate.glb', name: '타락 천사', h: 2.05, hp: 95, dmg: 15, speed: 2.7, range: 2.3, r: 0.5, cd: 1.5, wind: 0.5 },
   abyssal: { weapon: 'weapon_relic-battle-axe-02.glb', file: 'rig_inferno_horned-abyssal.glb', name: '뿔 악마', h: 2.3, hp: 130, dmg: 20, speed: 2.2, range: 2.5, r: 0.6, cd: 2.0, wind: 0.8, hitT: 0.8 },
   guardian: { weapon: 'weapon_runic-war-hammer-01.glb', file: 'rig_inferno_the-depth-guardian.glb', name: '심연 수호자', h: 2.5, hp: 160, dmg: 24, speed: 1.9, range: 2.6, r: 0.65, cd: 2.3, wind: 0.85, hitT: 0.8 },

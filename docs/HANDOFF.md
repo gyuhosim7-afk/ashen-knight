@@ -117,4 +117,8 @@
 - 마법: `tools/anim_libs/mag_lib.glb` (Pro Magic Pack에서 9개: `mag_idle, mag_walk_forward, mag_run_forward, mag_1h_magic_attack_01(시전 0.8초), mag_2h_magic_attack_01(1.1초), mag_2h_cast_spell_01, mag_2h_magic_area_attack_01, mag_react_large_from_front, mag_react_death_backward`).
 - `rig_mob.html?mob=파일.glb&lib=묶음.glb&map=idle:axe_idle,slash:axe_melee_attack_downward,...` 처럼 게임 이름(왼쪽)에 묶음 동작(오른쪽)을 연결해요. 게임 몹은 `idle, walk, run, slash(공격), impact_2(맞기), death`를 써요. `ENEMY_TYPES`의 `hitT`는 `slash` 동작의 타격 순간(초).
 - 지금 게임 몹: 썩은 보행자·해골 군단병(검), 타락 천사=배교자(빛나는 검), 뿔 악마(도끼), 심연 수호자(망치), 황혼 늑대(칼 동작, 맨손), 재 임프·네크로맨서(마법탄).
-- 받은 원본 팩 zip(Pro Sword And Shield, Pro Melee Axe, Pro Magic, Stand To Roll)은 저장소에 없어요. 주인에게 있어요.
+- 좀비: `tools/anim_libs/zom_lib.glb` (Scary Zombie Pack에서 8개: `zom_idle, zom_walk, zom_run, zom_attack(타격 1.0초), zom_biting, zom_scream, zom_death, zom_dying`). 맞기 동작이 없어서 마법 팩 `mag_react_large_from_front`를 씀.
+- 괴물: `tools/anim_libs/mut_lib.glb` (Creature Pack에서 8개: `mut_idle, mut_walking, mut_run, mut_swiping(1.25초), mut_punch(0.3초), mut_jump_attack, mut_roaring, mut_dying`). 맞기는 마법 팩 것.
+- `rig_mob.html`의 `lib`는 쉼표로 여러 개를 줄 수 있어요(예: `lib=zom_lib.glb,mag_lib.glb`).
+- 지금 배정: 썩은 보행자=좀비, 황혼 늑대=괴물, 재 임프·네크로맨서=마법, 뿔 악마·심연 수호자=도끼, 해골 군단병·타락 천사=칼.
+- 받은 원본 팩 zip(Pro Sword And Shield, Pro Melee Axe, Pro Magic, Scary Zombie, Creature, Stand To Roll)은 저장소에 없어요. 주인에게 있어요.
