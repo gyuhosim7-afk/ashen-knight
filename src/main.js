@@ -26,9 +26,9 @@ scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
 scene.add(new THREE.HemisphereLight(0x8890b8, 0x1a1414, 1.1));
 const moon = new THREE.DirectionalLight(0x9aa6c8, 0.7); moon.position.set(-4, 10, 3); scene.add(moon);
-const torch = new THREE.PointLight(0xffd6a8, 26, 16, 1.3); scene.add(torch);
+const torch = new THREE.PointLight(0xffe2c4, 26, 16, 1.3); scene.add(torch);
 const lightPool = [];
-for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xff7a30, 0, 12, 1.4); scene.add(l); lightPool.push(l); }
+for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffa868, 0, 12, 1.4); scene.add(l); lightPool.push(l); }
 
 function resize() {
   const w = innerWidth, h = innerHeight;

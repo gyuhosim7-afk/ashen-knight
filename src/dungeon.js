@@ -66,19 +66,67 @@ export function moveCircle(grid, pos, dx, dz, r) {
   if (canStand(grid, pos.x, pos.z + dz, r) && !blocked(pos.x, pos.z + dz, r, pos.x, pos.z)) pos.z += dz;
 }
 
-// ---------- 벽이 카메라와 캐릭터 사이를 가리면 구멍을 뚫는다 ----------
+// ---------- 재질: 사실적인 돌 질감 섞기 + 이끼·얼룩(색 섞기) + 벽이 가리면 구멍 ----------
 export const cut = { uCam: { value: new THREE.Vector3() }, uPlayer: { value: new THREE.Vector3() } };
-function cutawayMaterial(src) {
+const texLoader = new THREE.TextureLoader();
+const phTex = f => { const t = texLoader.load('assets/textures/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+let PH = null;
+
+const NOISE = `
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+`;
+const SKIN = `
+{
+  vec3 wn = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+  vec3 base = diffuseColor.rgb;
+  float luma = dot(base, vec3(0.3, 0.59, 0.11));
+  #ifdef SKIN_FLOOR
+    vec2 q = vWPos.xz;
+  #else
+    vec2 q = abs(wn.y) > 0.7 ? vWPos.xz : vec2(abs(wn.x) > abs(wn.z) ? vWPos.z : vWPos.x, vWPos.y * 0.8);
+  #endif
+  vec3 ph = texture2D(uPH, q * 0.32).rgb;
+  vec3 col = mix(base, ph * (0.45 + 1.2 * luma), 0.62);
+  float n1 = fbm(q * 0.3), n2 = fbm(q * 1.0 + 7.0), n3 = fbm(q * 3.5 + 3.0);
+  vec3 moss = vec3(0.07, 0.115, 0.045), dirt = vec3(0.14, 0.095, 0.058), soot = vec3(0.035, 0.035, 0.04);
+  vec3 damp = vec3(0.07, 0.095, 0.125), rust = vec3(0.17, 0.085, 0.055), ash = vec3(0.24, 0.235, 0.23);
+  col = mix(col, ash * (0.85 + n3), smoothstep(0.52, 0.72, fbm(q * 0.5 + 11.0)) * 0.5);
+  col = mix(col, dirt * (1.3 + n3), smoothstep(0.50, 0.70, n2 * 0.8 + n1 * 0.3) * 0.55);
+  col = mix(col, damp * (1.3 + n3), smoothstep(0.55, 0.75, fbm(q * 0.4 + 53.0)) * 0.45);
+  col = mix(col, rust * (1.2 + n3), smoothstep(0.62, 0.80, fbm(q * 0.7 + 77.0)) * 0.35);
+  col = mix(col, moss * (1.4 + n3), smoothstep(0.50, 0.70, n1) * 0.65);
+  col = mix(col, soot * (1.0 + n3), smoothstep(0.58, 0.78, fbm(q * 0.55 + 31.0)) * 0.6);
+  #ifndef SKIN_FLOOR
+    float low = 1.0 - smoothstep(0.0, 1.5, vWPos.y);
+    col = mix(col, moss * (1.4 + n3), low * smoothstep(0.32, 0.68, n2) * 0.8);
+    col = mix(col, soot * 1.2, smoothstep(2.0, 2.6, vWPos.y) * 0.35);
+  #endif
+  float th = h21(floor(vWPos.xz / 3.0) + 3.7);        // 칸마다 조금씩 다른 밝기와 색
+  col *= 0.8 + 0.4 * th;
+  col = mix(col, col * vec3(1.12, 0.96, 0.84), step(0.72, th) * 0.8);
+  col = mix(col, col * vec3(0.86, 0.96, 1.1), step(th, 0.22) * 0.8);
+  col *= 0.8 * vec3(0.95, 1.0, 1.06);
+  diffuseColor.rgb = col;
+}
+`;
+// kind: 'floor' | 'wall' | 'plain'(질감만 두고 구멍만 뚫기). cutaway: 벽이 가리면 구멍
+function skinMaterial(src, kind, cutaway) {
   const m = src.clone();
+  PH ||= { floor: phTex('ph_floor.jpg'), wall: phTex('ph_wall.jpg') };
   m.onBeforeCompile = sh => {
-    sh.uniforms.uCam = cut.uCam; sh.uniforms.uPlayer = cut.uPlayer;
+    sh.uniforms.uCam = cut.uCam; sh.uniforms.uPlayer = cut.uPlayer; sh.uniforms.uPH = { value: kind === 'floor' ? PH.floor : PH.wall };
     sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 akwp = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         akwp = instanceMatrix * akwp;
       #endif
       vWPos = (modelMatrix * akwp).xyz;`);
-    sh.fragmentShader = 'varying vec3 vWPos;\nuniform vec3 uCam;\nuniform vec3 uPlayer;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+    let f = (kind === 'floor' ? '#define SKIN_FLOOR\n' : '') + 'varying vec3 vWPos;\nuniform vec3 uCam;\nuniform vec3 uPlayer;\nuniform sampler2D uPH;\n' + NOISE + sh.fragmentShader;
+    if (kind !== 'plain') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n' + SKIN);
+    if (cutaway) f = f.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       {
         vec3 ab = uPlayer - uCam; float t = dot(vWPos - uCam, ab) / dot(ab, ab);
         if (t > 0.0 && t < 0.97) {
@@ -87,8 +135,9 @@ function cutawayMaterial(src) {
           if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > k) discard;
         }
       }`);
+    sh.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => 'akCut';
+  m.customProgramCacheKey = () => 'akSkin' + kind + (cutaway ? 'C' : '');
   return m;
 }
 
@@ -109,8 +158,8 @@ function piece(scene, name) {
 }
 
 const CHUNK = 4; // 4칸(12m)씩 묶어서 화면 밖은 그리지 않게
-function chunked(list, p, parent, cutaway) {
-  const mat = cutaway ? cutawayMaterial(p.mat) : p.mat;
+function chunked(list, p, parent, kind, cutaway) {
+  const mat = skinMaterial(p.mat, kind, cutaway);
   const by = new Map();
   for (const it of list) { const k = Math.floor(it.cx / CHUNK) + ',' + Math.floor(it.cz / CHUNK); (by.get(k) || by.set(k, []).get(k)).push(it); }
   for (const arr of by.values()) {
@@ -158,9 +207,9 @@ export function buildMeshes(d, M) {
       colliders.push({ x, z, r: 0.62 });
     }
   }
-  chunked(floors, P.floor, group, false);
-  chunked(walls, P.wall, group, true);
-  chunked(pillars, P.pillar, group, true);
-  chunked(wtorches, P.torch, group, true);
+  chunked(floors, P.floor, group, 'floor', false);
+  chunked(walls, P.wall, group, 'wall', true);
+  chunked(pillars, P.pillar, group, 'wall', true);
+  chunked(wtorches, P.torch, group, 'plain', true);
   return { group, torches };
 }

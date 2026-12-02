@@ -18,3 +18,4 @@
 - Dungeon Kit (brazier, stone column, sarcophagus) by vinish.dev — CC BY 4.0 (textures resized, meshes compressed)
 - Wine Barrel 01, Wooden Crate 01/02, Wooden Bucket 01, Rock Moss Set 01, Tree Stump 01, Dead Tree Trunk, Treasure Chest — Poly Haven (polyhaven.com), CC0 (textures resized, polygons reduced)
 - Free 3D Modular Dungeon Kit (벽, 바닥 타일, 기둥, 벽 횃불) — 주인이 구글 드라이브에 올린 파일. **zip 안에 라이선스 파일이 없어서 만든 사람과 사용 조건을 확인해야 함 (공개 전 확인 필요)**. 크기와 면 수를 줄이고 텍스처를 1024로 줄임.
+- Monastery Stone Floor, Castle Wall Slates — Poly Haven (polyhaven.com), CC0 (던전 바닥·벽에 섞어 쓰는 돌 질감, 1024로 줄임)

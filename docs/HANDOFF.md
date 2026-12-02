@@ -144,3 +144,4 @@
 - 조각은 `dk_floor.glb`(floor_tile, pillar, stairs, pedestal), `dk_walls.glb`(wall, doorway), `dk_wallprops.glb`(wall_torch, wall_shield, torch), `dk_props.glb`(bookshelf, table, stool, potion_hp, potion_mana). 이름으로 찾아요. 아직 안 쓴 조각: doorway, stairs, pedestal, 책장·탁자·의자·포션.
 - 조각 변환 방법: Unity용 FBX를 `FBXLoader`로 읽어 cm는 ×0.01, 발바닥 y=0, 가운데 정렬, 텍스처 TGA→jpg 1024, 벽은 면 수를 40%로 줄임(`gltf-transform simplify`). 원본 zip은 주인 드라이브에 있어요.
 - 벽 구멍: 벽·기둥·벽횃불 재질에 셰이더를 넣어, 카메라와 캐릭터를 잇는 선 가까이는 점점이 사라져요(`cut` 유니폼).
+- 던전 분위기는 `src/dungeon.js`의 `SKIN`(셰이더)에서 정해요: 돌 질감 섞기(0.62), 얼룩 6종의 색·세기·크기(`vec3 moss/dirt/...`와 `smoothstep` 값), 전체 밝기(`col *= 0.8`). 숫자를 바꾸면 분위기가 바뀌어요. 질감 파일은 `assets/textures/ph_floor.jpg, ph_wall.jpg`.
