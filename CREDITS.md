@@ -13,3 +13,6 @@
   (Weapons, armor and props were reduced in polygon count and texture size.)
 - Dark Fantasy Bestiary – Ashen Streets — Assets by Cinder Gate Assets
 - Dragon 2.5 — by 3DHaupt (free)
+
+## 바닥·벽 재질
+- Monastery Stone Floor, Castle Wall Slates — Poly Haven (polyhaven.com), CC0

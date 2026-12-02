@@ -57,34 +57,21 @@ export function moveCircle(grid, pos, dx, dz, r) {
   if (canStand(grid, pos.x, pos.z + dz, r)) pos.z += dz;
 }
 
-function stoneTexture(kind) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
-  const r = rng(kind === 'floor' ? 7 : 13);
-  g.fillStyle = kind === 'floor' ? '#3a3632' : '#2d2a28'; g.fillRect(0, 0, 256, 256);
-  const tiles = kind === 'floor' ? [[0, 0, 128, 128], [128, 0, 128, 128], [0, 128, 128, 128], [128, 128, 128, 128]]
-    : [[0, 0, 160, 64], [160, 0, 96, 64], [0, 64, 90, 64], [90, 64, 166, 64], [0, 128, 140, 64], [140, 128, 116, 64], [0, 192, 70, 64], [70, 192, 186, 64]];
-  for (const [x, y, w, h] of tiles) {
-    const v = 50 + r() * 12;
-    g.fillStyle = `rgb(${v + 6},${v + 2},${v - 2})`; g.fillRect(x + 3, y + 3, w - 6, h - 6);
-    for (let k = 0; k < 90; k++) {
-      const d = (r() - 0.5) * 22; g.fillStyle = `rgba(${v + d},${v + d - 3},${v + d - 6},0.5)`;
-      g.fillRect(x + 3 + r() * (w - 10), y + 3 + r() * (h - 10), 2 + r() * 6, 2 + r() * 6);
-    }
-    if (r() < 0.5) { // 금
-      g.strokeStyle = 'rgba(15,12,10,0.7)'; g.lineWidth = 1.5; g.beginPath();
-      let px = x + r() * w, py = y + r() * h; g.moveTo(px, py);
-      for (let k = 0; k < 4; k++) { px += (r() - 0.5) * 40; py += (r() - 0.5) * 40; g.lineTo(px, py); }
-      g.stroke();
-    }
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+// 바닥·벽 재질: Poly Haven (CC0)
+const texLoader = new THREE.TextureLoader();
+function pbr(name, color) {
+  const base = 'assets/textures/' + name;
+  const map = texLoader.load(base + '_diff_1k.jpg'); map.colorSpace = THREE.SRGBColorSpace;
+  const normalMap = texLoader.load(base + '_nor_gl_1k.jpg');
+  const arm = texLoader.load(base + '_arm_1k.jpg');
+  for (const t of [map, normalMap, arm]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  return new THREE.MeshStandardMaterial({ map, normalMap, roughnessMap: arm, aoMap: arm, color, roughness: 1, metalness: 0 });
 }
-
-let floorTex, wallTex;
+let floorMat, wallMat;
+const wallTop = new THREE.MeshBasicMaterial({ color: 0x0b0a0c });
 export function buildMeshes(d) {
-  floorTex ??= stoneTexture('floor'); wallTex ??= stoneTexture('wall');
+  floorMat ??= pbr('monastery_stone_floor', 0x8a8580);
+  wallMat ??= pbr('castle_wall_slates', 0x6e6660);
   const group = new THREE.Group();
   const floors = [], walls = [];
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -97,14 +84,25 @@ export function buildMeshes(d) {
     if (near) walls.push([i, j]);
   }
   const fm = new THREE.InstancedMesh(new THREE.BoxGeometry(CELL, 0.2, CELL),
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.92, color: 0xb8b0a6 }), floors.length);
-  const WALL_H = 1.7;
-  const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(CELL, WALL_H, CELL),
-    new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.95, color: 0x9a9088 }), walls.length);
+    floorMat, floors.length);
+  // 카메라 쪽(남쪽) 벽은 낮게 해서 기사를 가리지 않게
+  const fl = (i, j) => i >= 0 && j >= 0 && i < N && j < N && d.grid[j * N + i] === 1;
+  const tall = [], low = [];
+  for (const [i, j] of walls) {
+    const floorNorth = fl(i - 1, j - 1) || fl(i, j - 1) || fl(i + 1, j - 1);
+    const floorSouth = fl(i - 1, j + 1) || fl(i, j + 1) || fl(i + 1, j + 1);
+    (floorNorth && !floorSouth ? low : tall).push([i, j]);
+  }
+  const mats = [wallMat, wallMat, wallTop, wallMat, wallMat, wallMat];
   const m = new THREE.Matrix4();
+  const wallMesh = (list, h) => {
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(CELL, h, CELL), mats, list.length);
+    list.forEach(([i, j], k) => { const p = toWorld(i, j); m.makeTranslation(p.x, h / 2 - 0.1, p.z); im.setMatrixAt(k, m); });
+    return im;
+  };
+  const wm = wallMesh(tall, 1.9), lm = wallMesh(low, 0.45);
   floors.forEach(([i, j], k) => { const p = toWorld(i, j); m.makeTranslation(p.x, -0.1, p.z); fm.setMatrixAt(k, m); });
-  walls.forEach(([i, j], k) => { const p = toWorld(i, j); m.makeTranslation(p.x, WALL_H / 2 - 0.1, p.z); wm.setMatrixAt(k, m); });
   fm.receiveShadow = true;
-  group.add(fm, wm);
+  group.add(fm, wm, lm);
   return group;
 }

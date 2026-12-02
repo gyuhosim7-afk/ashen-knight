@@ -94,6 +94,17 @@ function spark(pos, color = 0xffd090, size = 1.2) {
   fx.push({ update(dt) { t += dt; s.scale.setScalar(size * (1 + t * 4)); s.material.opacity = 1 - t / 0.25;
     if (t > 0.25) { scene.remove(s); s.material.dispose(); return false; } return true; } });
 }
+// 피 튀김: 작은 검붉은 조각들
+const bloodGeo = new THREE.SphereGeometry(0.05, 5, 4), bloodMat = new THREE.MeshBasicMaterial({ color: 0x5a0606 });
+function blood(pos) {
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(bloodGeo, bloodMat); m.position.copy(pos); scene.add(m);
+    const v = new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3 + 1, (Math.random() - 0.5) * 4); let t = 0;
+    fx.push({ update(dt) { t += dt; v.y -= 12 * dt; m.position.addScaledVector(v, dt);
+      if (m.position.y < 0.03) { m.position.y = 0.03; v.set(0, 0, 0); m.scale.set(2.2, 0.2, 2.2); }
+      if (t > 1.5) { scene.remove(m); return false; } return true; } });
+  }
+}
 let msgTimer = 0;
 function message(text, sec = 2) { $('msg').textContent = text; $('msg').style.opacity = 1; msgTimer = sec; }
 let shake = 0, hitStop = 0;
@@ -117,8 +128,8 @@ function updateTrail(dt) {
     for (let s = 0; s < 2; s++) {
       const v = p ? (s ? p.b : p.a) : new THREE.Vector3();
       pos.set([v.x, v.y, v.z], (i * 2 + s) * 3);
-      const c = (s ? k : k * 0.1) * 0.7;
-      col.set([c * 0.85, c * 0.9, c * 1.0], (i * 2 + s) * 3);
+      const c = (s ? k : k * 0.05) * 0.55;
+      col.set([c * 1.0, c * 0.32, c * 0.08], (i * 2 + s) * 3);
     }
   }
   trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
@@ -308,7 +319,7 @@ class Enemy {
     this.body.position.set(0, bob, lunge);
     this.body.rotation.set(lean, 0, moving ? Math.sin(this.phase) * 0.07 : 0);
     // 번쩍임
-    if (this.flashT > 0) { this.flashT -= dt; this.setFlash(0.9, 0.85, 0.8); }
+    if (this.flashT > 0) { this.flashT -= dt; this.setFlash(0.55 * this.flashT / 0.15, 0.06 * this.flashT / 0.15, 0.01); }
     else if (glow) this.setFlash(0.6 * glow, 0.05 * glow, 0); else this.setFlash(0, 0, 0);
     // 체력바
     if (!this.bar.classList.contains('hidden')) {
@@ -387,7 +398,7 @@ function playerAttackHit(atk) {
     const dmg = Math.round(atk.dmg * (0.85 + Math.random() * 0.3) * (crit ? 1.8 : 1));
     e.hurt(dmg, player.pos, atk.heavy);
     floatText(e.pos.clone().setY(e.T.h - 1.6), String(dmg), crit ? 'crit' : '');
-    spark(e.pos.clone().setY(e.T.h * 0.6), 0xffc070, 1.6);
+    spark(e.pos.clone().setY(e.T.h * 0.6), 0xc83010, 1.0); blood(e.pos.clone().setY(e.T.h * 0.6));
   }
   if (any) { hitStop = atk.heavy ? 0.09 : 0.05; if (atk.heavy) shake = 0.2; }
 }
