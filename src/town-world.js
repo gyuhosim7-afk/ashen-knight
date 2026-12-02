@@ -56,7 +56,7 @@ function tower(x,z){cyl(townGroup,stone,x,3.4,z,3.3,3.7,6.8,10);cyl(townGroup,da
 tower(-43,-43);tower(43,-43);tower(-43,43);tower(43,43);
 // gatehouse
 for(const x of [-9,9]){box(townGroup,darkStone,x,4, -43,5,8,7);box(townGroup,stone,x,8.2,-43,6,.9,8);cyl(townGroup,roof,x,9.2,-43,3.2,.25,2.2,8);}
-box(townGroup,timber,0,6,-43,13,1,1.1);label(scene,'ASHEN GATE',0,8.1,-39.2);
+box(townGroup,timber,0,6,-43,13,1,1.1);label(townGroup,'ASHEN GATE',0,8.1,-39.2);
 // buildings arranged around the square
 building('BLACKSMITH',-23,-17,12,10,7,'smith');
 building('LAST EMBER INN',22,-18,13,11,7,'inn');
