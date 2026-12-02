@@ -52,9 +52,18 @@ export function canStand(grid, x, z, r) {
   return isFloor(grid, x - r, z - r) && isFloor(grid, x + r, z - r) && isFloor(grid, x - r, z + r) && isFloor(grid, x + r, z + r);
 }
 
+// 소품 충돌(원): 가까워지는 방향으로만 막는다(안쪽에서 시작해도 빠져나올 수 있음)
+export const colliders = [];
+function blocked(x, z, r, ox, oz) {
+  for (const c of colliders) {
+    const rs = r + c.r, nd = Math.hypot(x - c.x, z - c.z);
+    if (nd < rs && nd < Math.hypot(ox - c.x, oz - c.z)) return true;
+  }
+  return false;
+}
 export function moveCircle(grid, pos, dx, dz, r) {
-  if (canStand(grid, pos.x + dx, pos.z, r)) pos.x += dx;
-  if (canStand(grid, pos.x, pos.z + dz, r)) pos.z += dz;
+  if (canStand(grid, pos.x + dx, pos.z, r) && !blocked(pos.x + dx, pos.z, r, pos.x, pos.z)) pos.x += dx;
+  if (canStand(grid, pos.x, pos.z + dz, r) && !blocked(pos.x, pos.z + dz, r, pos.x, pos.z)) pos.z += dz;
 }
 
 // 바닥·벽 재질: Poly Haven (CC0)

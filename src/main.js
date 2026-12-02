@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { Knight, KNIGHT_HEIGHT, mountSword } from './knight.js';
-import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL } from './dungeon.js';
+import { generate, buildMeshes, toWorld, moveCircle, canStand, CELL, colliders } from './dungeon.js';
 
 const $ = id => document.getElementById(id);
 const MODEL_DIR = 'assets/models/';
@@ -70,7 +70,8 @@ const PROPS = [
 ];
 const HERO = 'hero_knight.glb';
 const WEAPONS = [...new Set(Object.values(ENEMY_TYPES).map(t => t.weapon).filter(Boolean))];
-const FILES = [HERO, ...WEAPONS, 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
+const ENV = ['brazier', 'stone-column', 'sarcophagus', 'wine_barrel_01', 'wooden_crate_01', 'wooden_crate_02', 'wooden_bucket_01', 'rock_moss_set_01', 'tree_stump_01', 'dead_tree_trunk'].map(k => `env_${k}.glb`);
+const FILES = [HERO, ...WEAPONS, ...ENV, 'weapon_sigil-sword-06.glb', 'armor_runic-shield-01.glb',
   'prop_summoners_crimson-runed-circle.glb', ...Object.values(ENEMY_TYPES).map(t => t.file), ...PROPS.map(p => p[0])];
 
 const manager = new THREE.LoadingManager();
@@ -148,6 +149,7 @@ const input = { move: new THREE.Vector2(), attack: false, attackPressed: false, 
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'KeyJ') input.attackPressed = true;
+  if (e.code === 'KeyE') input.skill = true;
   if (e.code === 'Space' || e.code === 'KeyL') { input.roll = true; e.preventDefault(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -184,6 +186,7 @@ function bindBtn(id, onDown, onUp) {
 bindBtn('bAttack', () => { touchBtn.attack = true; input.attackPressed = true; }, () => { touchBtn.attack = false; });
 bindBtn('bBlock', () => { touchBtn.block = true; }, () => { touchBtn.block = false; });
 bindBtn('bRoll', () => { input.roll = true; });
+bindBtn('bSkill', () => { input.skill = true; });
 
 function readInput() {
   const m = input.move.set(0, 0);
@@ -211,7 +214,7 @@ scene.add(knight.root);
 
 const player = {
   pos: knight.root.position, face: 0, hp: 100, maxHp: 100, state: 'move', t: 0, combo: 0, queued: false,
-  rollDir: new THREE.Vector2(), blockT: 0, hurtT: 0, walkPhase: 0, hitSet: new Set(), knock: new THREE.Vector3(), r: 0.42,
+  rollDir: new THREE.Vector2(), blockT: 0, hurtT: 0, mp: 100, maxMp: 100, walkPhase: 0, hitSet: new Set(), knock: new THREE.Vector3(), r: 0.42,
 };
 
 // ---------- 몹 ----------
@@ -416,6 +419,18 @@ function playerAttackHit(atk) {
   if (any) { hitStop = atk.heavy ? 0.09 : 0.05; if (atk.heavy) shake = 0.2; }
 }
 
+function shieldBash() {
+  const f = new THREE.Vector3(Math.sin(player.face), 0, Math.cos(player.face));
+  let any = false;
+  for (const e of enemies) {
+    if (e.state === 'dead') continue;
+    const to = e.pos.clone().sub(player.pos).setY(0); const d = to.length();
+    if (d > 2.8 + e.T.r || (d > 0.6 && f.dot(to.normalize()) < 0.3)) continue;
+    any = true; e.hurt(12, player.pos, true); if (e.state !== 'dead') { e.state = 'stun'; e.t = 0; e.vel.addScaledVector(f, 9); }
+    floatText(e.pos.clone().setY(e.T.h - 1.6), '기절', 'info'); spark(e.pos.clone().setY(e.T.h * 0.55), 0xffe0a0, 1.8);
+  }
+  if (any) { hitStop = 0.08; shake = 0.25; }
+}
 function faceToward(dirX, dirZ) { player.face = Math.atan2(dirX, dirZ); }
 const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function aimDirection() {
@@ -448,6 +463,17 @@ function updatePlayer(dt) {
   let roll = 0, speed = 0;
   const wantMove = input.move.lengthSq() > 0.02;
 
+  // 방패 치기(마나 25): 앞의 몹을 밀치고 1.3초 기절
+  if (input.skill && (p.state === 'move' || p.state === 'block')) {
+    if (p.mp >= 25) {
+      p.mp -= 25; updateMp(); p.state = 'skill'; p.t = 0; p.didHit = false;
+      const d = aimDirection(); if (d) faceToward(d.x, d.z);
+      knight.play('kick', { fade: 0.1, ts: 1.5, once: true });
+    } else floatText(p.pos, '마나 부족', 'info');
+  }
+  input.skill = false;
+  p.mp = Math.min(p.maxMp, p.mp + 6 * dt); if (Math.floor(p.mp) !== p.mpShown) { p.mpShown = Math.floor(p.mp); updateMp(); }
+
   // 구르기
   if (input.roll && p.state !== 'roll' && (p.state !== 'attack' || knight.clipTime > ATTACKS[p.combo].hit) && (p.state !== 'hurt' || p.t > 0.15)) {
     input.roll = false; p.state = 'roll'; p.t = 0;
@@ -462,6 +488,10 @@ function updatePlayer(dt) {
     const sp = 11 * (1 - k * 0.6);
     moveCircle(grid, p.pos, p.rollDir.x * sp * dt, p.rollDir.y * sp * dt, p.r);
     if (p.t >= 0.5) p.state = 'move';
+  } else if (p.state === 'skill') {
+    const ct = knight.clipTime;
+    if (ct >= 0.6 && !p.didHit) { p.didHit = true; shieldBash(); }
+    if (ct >= 1.0 || knight.clipEnded) p.state = 'move';
   } else if (p.state === 'attack') {
     const atk = ATTACKS[p.combo], ct = knight.clipTime;
     if (input.attackPressed && ct > atk.hit - 0.25) p.queued = true;
@@ -516,7 +546,7 @@ function playerDie() {
   player.state = 'dead'; knight.body.rotation.set(0, 0, 0); knight.body.position.y = KNIGHT_HEIGHT / 2; knight.play('death', { fade: 0.1, ts: 1, once: true });
   setTimeout(() => { $('deadText').textContent = `${floor}층 · 처치 ${kills}`; $('dead').classList.remove('hidden'); }, 1800);
 }
-$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.state = 'move'; knight.play('idle'); buildFloor(1); });
+$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); buildFloor(1); });
 
 // ---------- 층 만들기 ----------
 let grid, level, floor = 1, kills = 0, floorKills = 0, floorEnemyCount = 0, portalOpen = false, portal, braziers = [];
@@ -525,14 +555,21 @@ function clearFloor() {
   for (const e of enemies) { scene.remove(e.root); e.bar.remove(); }
   for (const pr of projectiles) scene.remove(pr.s);
   for (const pk of pickups) scene.remove(pk.s);
-  enemies = []; projectiles = []; pickups = []; braziers = [];
+  enemies = []; projectiles = []; pickups = []; braziers = []; colliders.length = 0;
 }
-function placeProp(file, pos, rot, target, scale = 1) {
+function placeProp(file, pos, rot, target, scale = 1, fixed = false) {
   const m = M[file].clone(); m.position.copy(pos); m.rotation.y = rot;
   const b = new THREE.Box3().setFromObject(m); const s = b.getSize(new THREE.Vector3());
-  const k = Math.min(1, 2.4 / Math.max(s.x, s.y, s.z)) * scale; m.scale.multiplyScalar(k);
-  target.add(m); return m;
+  const k = fixed ? scale : Math.min(1, 2.4 / Math.max(s.x, s.y, s.z)) * scale; m.scale.multiplyScalar(k);
+  target.add(m); m.userData.size = s.multiplyScalar(k); return m;
 }
+// 방 안 소품: [파일, 크기 배율(고정), 충돌 여부, 놓는 곳(wall/inside)]
+const DECOR = [
+  ['env_wine_barrel_01.glb', 1.0, true, 'wall', 3], ['env_wooden_crate_01.glb', 1.3, true, 'wall', 2], ['env_wooden_crate_02.glb', 1.2, true, 'wall', 2],
+  ['env_wooden_bucket_01.glb', 1.1, false, 'wall', 1], ['env_rock_moss_set_01.glb', 0.4, false, 'wall', 2], ['env_tree_stump_01.glb', 1.0, false, 'wall', 1],
+  ['env_dead_tree_trunk.glb', 0.9, false, 'wall', 1], ['env_sarcophagus.glb', 1.0, true, 'inside', 1], ['env_stone-column.glb', 0.62, true, 'inside', 2],
+];
+const DECOR_W = DECOR.flatMap(d => Array(d[4]).fill(d));
 function buildFloor(n) {
   clearFloor(); floor = n; floorKills = 0; portalOpen = false;
   const d = generate(Date.now() ^ (n * 7919)); grid = d.grid; const r = d.rand;
@@ -540,17 +577,33 @@ function buildFloor(n) {
   const rooms = d.rooms;
   const start = toWorld(rooms[0].cx, rooms[0].cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
   // 소품과 화로
+  const placed = [];
   rooms.forEach((rm, ri) => {
-    const nProps = 1 + Math.floor(r() * 3);
+    const nProps = 1 + Math.floor(r() * 2);
     for (let k = 0; k < nProps; k++) {
       const i = rm.x + 1 + Math.floor(r() * (rm.w - 2)), j = r() < 0.5 ? rm.y : rm.y + rm.h - 1;
       const [file, sc] = PROPS[Math.floor(r() * PROPS.length)];
       placeProp(file, toWorld(i, j), r() * 6.28, level, sc);
     }
-    const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(0.2, 0, 0.2));
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 1.1, 8), new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 1 }));
-    post.position.copy(corner).setY(0.55); level.add(post);
-    const fire = glowSprite(fireTex, 1.3); fire.position.copy(corner).setY(1.35); level.add(fire);
+    const nDecor = 3 + Math.floor(r() * 4) + (rm.w * rm.h > 49 ? 2 : 0);
+    for (let k = 0; k < nDecor; k++) {
+      const [file, sc, solid, where] = DECOR_W[Math.floor(r() * DECOR_W.length)];
+      if (where === 'inside' && (rm.w < 6 || rm.h < 6)) continue;
+      let i, j;
+      if (where === 'inside') { i = rm.x + 2 + Math.floor(r() * (rm.w - 4)); j = rm.y + 2 + Math.floor(r() * (rm.h - 4)); }
+      else { const horiz = r() < 0.5; i = horiz ? rm.x + Math.floor(r() * rm.w) : (r() < 0.5 ? rm.x : rm.x + rm.w - 1); j = horiz ? (r() < 0.5 ? rm.y : rm.y + rm.h - 1) : rm.y + Math.floor(r() * rm.h); }
+      const pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 0.7, 0, (r() - 0.5) * 0.7));
+      if (i === rooms[0].cx && j === rooms[0].cy) continue;
+      const m = placeProp(file, pos, r() * 6.28, level, sc, true);
+      const rad = Math.max(m.userData.size.x, m.userData.size.z) * 0.5;
+      if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + rad + 0.25)) { level.remove(m); continue; }
+      placed.push({ x: pos.x, z: pos.z, r: rad });
+      if (solid) colliders.push({ x: pos.x, z: pos.z, r: Math.max(0.25, Math.min(m.userData.size.x, m.userData.size.z) * 0.42) });
+    }
+    const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(0.45, 0, 0.45));
+    const bz = placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
+    colliders.push({ x: corner.x, z: corner.z, r: 0.35 });
+    const fire = glowSprite(fireTex, 1.6); fire.position.copy(corner).setY(1.55); level.add(fire);
     braziers.push({ pos: fire.position, s: fire, ph: r() * 10 });
   });
   // 출구
@@ -573,9 +626,10 @@ function buildFloor(n) {
   updateHud(); message(`${n}층 — 잿빛 지하`, 2.2);
 }
 
+function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); }
 function updateHud() {
-  $('hpFill').style.width = (player.hp / player.maxHp * 100) + '%';
-  $('hpText').textContent = `${Math.ceil(player.hp)} / ${player.maxHp}`;
+  $('hpFill').style.height = (player.hp / player.maxHp * 100) + '%';
+  $('hpText').textContent = Math.ceil(player.hp);
   $('floorText').textContent = `${floor}층`; $('killText').textContent = kills;
 }
 
