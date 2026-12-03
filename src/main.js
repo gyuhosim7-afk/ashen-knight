@@ -1157,7 +1157,7 @@ function frame(now) {
     enemies = enemies.filter(e => e.update(dt)); updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
     Loot.update(dt, elapsed, input.alt, camera);
     { const el = $('pickPrompt'); if (Loot.prompt && !Inv.open) { el.textContent = Loot.prompt; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
-  } else { const el = $('pickPrompt'); if (nearGate() && !Inv.open) { el.textContent = isTouch ? '문 앞: 줍기 버튼으로 던전 입장' : 'F: 던전 입장'; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
+  } else { const el = $('pickPrompt'); if (nearGate() && !Inv.open) { el.textContent = isTouch ? '중앙 바닥 포털: 줍기 버튼으로 던전 입장' : 'F: 바닥 포털 진입'; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
   for (let i = fx.length - 1; i >= 0; i--) if (!fx[i].update(dt)) fx.splice(i, 1);
   // 출구
   if (sceneMode === 'dungeon' && portal) {
@@ -1222,7 +1222,7 @@ function refreshTownPanel() {
     const item = Inv.equip[slot]; const row = document.createElement('div'); row.textContent = `${name}: ${item ? item.name : '없음'}`; gear.append(row);
   }
 }
-function townHintText() { return isTouch ? '조이스틱 이동 · 오른쪽 드래그 시점 · 문 앞에서 줍기=입장' : 'WASD 이동 · Space 구르기 · J 공격 · 1·2·3 스킬 · I 가방 · 문 앞 F=던전 입장'; }
+function townHintText() { return isTouch ? '조이스틱 이동 · 오른쪽 드래그 시점 · 중앙 바닥 포털에서 줍기=입장' : 'WASD 이동 · Space 구르기 · J 공격 · 1·2·3 스킬 · I 가방 · 중앙 바닥 포털에서 F=던전 입장'; }
 function enterTown() {
   if (sceneMode === 'town' || !townWorld) return;
   Inv.experience = heroXp; Inv.save(); Save.flush(); sceneMode = 'town';
@@ -1235,7 +1235,7 @@ function enterTown() {
   knight.play('idle'); cam.yaw = Math.PI; cam.pitch = 0.5; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
   scene.background = new THREE.Color(0x3a4258); scene.fog = new THREE.FogExp2(0x3a4258, 0.007); renderer.toneMappingExposure = 1.5;
   document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('exitArrow').classList.add('hidden');
-  $('lockHint').textContent = isTouch ? '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 문 앞에서 줍기 버튼=입장' : 'WASD 이동 · Space 구르기 · 1·2·3 스킬 · 문 앞 F=던전 입장';
+  $('lockHint').textContent = isTouch ? '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 문 앞에서 줍기 버튼=입장' : 'WASD 이동 · Space 구르기 · 1·2·3 스킬 · 중앙 바닥 포털에서 F=던전 입장';
   $('townGear').hidden = isTouch; $('townHint').textContent = townHintText(); message('잿빛 거리 — 안전한 마을', 2.2); refreshTownPanel(); updateHud(); updateGoldHud();
 }
 function enterDungeon() {
