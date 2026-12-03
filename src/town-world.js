@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createDungeonSurfaceMaterial } from './dungeon.js';
 
 // 던전 엔진의 scene/renderer/카메라/기사 모델을 그대로 공유하는 마을 장면.
 export function createTownWorld(models) {
@@ -7,7 +8,10 @@ export function createTownWorld(models) {
  townGroup.add(new THREE.HemisphereLight(0xb6c0e0,0x3a302a,1.5));
  { const sun=new THREE.DirectionalLight(0xffd9a0,1.9); sun.position.set(-22,34,-14); townGroup.add(sun); }
 const mat=(color,rough=.85,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
-const stone=mat(0x55565a), darkStone=mat(0x303238), timber=mat(0x34251d), timber2=mat(0x60432c), plaster=mat(0x9b8970), plaster2=mat(0x71685d), roof=mat(0x303943,.92), roof2=mat(0x41474b), iron=mat(0x252a30,.48,.65), gold=mat(0xa47a3c,.48,.45), glass= new THREE.MeshStandardMaterial({color:0xffb45d,emissive:0xd76a19,emissiveIntensity:1.3,roughness:.3}), water=new THREE.MeshStandardMaterial({color:0x526a72,metalness:.45,roughness:.22});
+function pieceMaterial(filename,name){const root=models[filename];if(!root)return null;root.updateMatrixWorld(true);let piece=null;root.traverse(o=>{if(!piece&&o.name===name)piece=o;});let mesh=null;piece?.traverse(o=>{if(!mesh&&o.isMesh)mesh=o;});return mesh?.material||null;}
+const wallSource=pieceMaterial('dk_walls.glb','wall');
+const stone=wallSource?createDungeonSurfaceMaterial(wallSource,'wall',{brightness:1.24,removeMoss:true}):mat(0x85898a);
+const darkStone=mat(0x40464a), timber=mat(0x34251d), timber2=mat(0x60432c), plaster=mat(0x9b8970), plaster2=mat(0x71685d), roof=mat(0x303943,.92), roof2=mat(0x41474b), iron=mat(0x252a30,.48,.65), gold=mat(0xa47a3c,.48,.45), glass= new THREE.MeshStandardMaterial({color:0xffb45d,emissive:0xd76a19,emissiveIntensity:1.3,roughness:.3}), water=new THREE.MeshStandardMaterial({color:0x526a72,metalness:.45,roughness:.22});
 const boxGeo=new THREE.BoxGeometry(1,1,1);
 function box(parent,m,x,y,z,sx,sy,sz){const o=new THREE.Mesh(boxGeo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
 function cyl(parent,m,x,y,z,r1,r2,h,n=8){const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,n),m);o.position.set(x,y,z);o.castShadow=true;parent.add(o);return o}
@@ -43,18 +47,18 @@ function building(name,x,z,w,d,h,kind='house'){
  if(kind==='inn'){box(g,timber2,0,h+1.1,d/2+.5,2.1,.18,.12);label(g,'마지막 불씨',0,h+2.1,d/2+.7);}
  return g;
 }
-// 마을 바닥: 던전에서 사용하는 동일한 dk_floor 타일 메시를 재사용하되
-// 이끼/먼지 셰이더 없이 깨끗한 회색 석재 재질로 통일한다.
-box(townGroup,mat(0x25282b),0,-.35,0,96,.7,96);
+// 던전과 같은 돌 표면을 사용하고, 마을에서는 밝게 하되 이끼 레이어를 끈다.
 const floorModel=models['dk_floor.glb'];
 let floorTile=null;
 if(floorModel){
  floorModel.updateMatrixWorld(true);
  floorModel.traverse(o=>{if(!floorTile&&o.isMesh&&/floor_tile/i.test(o.name))floorTile=o;});
 }
+const floorSurface=floorTile?createDungeonSurfaceMaterial(floorTile.material,'floor',{brightness:1.24,removeMoss:true}):mat(0x85898a);
+box(townGroup,floorSurface,0,-.35,0,96,.7,96);
 if(floorTile){
  const tileGeo=floorTile.geometry.clone(); tileGeo.applyMatrix4(floorTile.matrixWorld);
- const tileMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9,metalness:.015});
+ const tileMat=floorSurface;
  const cols=32,rows=32,tiles=new THREE.InstancedMesh(tileGeo,tileMat,cols*rows),dummy=new THREE.Object3D();
  let ti=0;
  for(let z=-46.5;z<=46.5;z+=3)for(let x=-46.5;x<=46.5;x+=3){
@@ -102,7 +106,7 @@ for(const [x,z] of [[-34,-30],[34,-30],[-35,28],[35,29],[-13,35],[14,35]])tree(x
 function lamp(x,z){const g=new THREE.Group();g.position.set(x,0,z);townGroup.add(g);cyl(g,iron,0,2.1,0,.12,.18,4.2,8);box(g,iron,0,4.2,0,.8,.15,.8);cyl(g,gold,0,4.65,0,.45,.35,.75,8);sphere(g,glass,0,4.7,0,.28);const l=new THREE.PointLight(0xffa45b,85,14,2);l.position.set(x,4.8,z);townGroup.add(l);}
 for(const [x,z] of [[-7,-28],[7,-28],[-7,28],[7,28],[-30,0],[30,0],[-18,0],[18,0]])lamp(x,z);
 // existing game props reused from assets/models
-const propFiles=['env_brazier.glb','env_stone-column.glb','env_wine_barrel_01.glb','env_wooden_crate_01.glb','env_wooden_crate_02.glb','env_wooden_bucket_01.glb','env_tree_stump_01.glb','env_rock_moss_set_01.glb'];
+const propFiles=['env_brazier.glb','env_stone-column.glb','env_wine_barrel_01.glb','env_wooden_crate_01.glb','env_wooden_crate_02.glb','env_wooden_bucket_01.glb','env_tree_stump_01.glb'];
 const propPositions={
  'env_brazier.glb':[[-16,-6],[16,-6],[-16,8],[16,8]],
  'env_stone-column.glb':[[-31,-5],[31,-5],[-31,7],[31,7]],
@@ -110,8 +114,7 @@ const propPositions={
  'env_wooden_crate_01.glb':[[-26,20],[-24,20],[24,20]],
  'env_wooden_crate_02.glb':[[23,22],[-24,19]],
  'env_wooden_bucket_01.glb':[[-20,-13],[20,-13]],
- 'env_tree_stump_01.glb':[[-34,-25],[34,25]],
- 'env_rock_moss_set_01.glb':[[-37,0],[37,0],[-35,18],[35,-18]]
+ 'env_tree_stump_01.glb':[[-34,-25],[34,25]]
 };
 function loadProps(){for(const f of propFiles){const model=models[f];if(!model)continue;for(const [x,z] of propPositions[f]||[]){const o=model.clone(true);o.position.set(x,0,z);o.scale.setScalar(f.includes('rock')?1.35:1);townGroup.add(o);}}}
  loadProps();

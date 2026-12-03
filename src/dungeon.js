@@ -50,11 +50,15 @@ const SKIN = `
   col = mix(col, dirt * (1.3 + n3), smoothstep(0.50, 0.70, n2 * 0.8 + n1 * 0.3) * 0.55);
   col = mix(col, damp * (1.3 + n3), smoothstep(0.55, 0.75, fbm(q * 0.4 + 53.0)) * 0.45);
   col = mix(col, rust * (1.2 + n3), smoothstep(0.62, 0.80, fbm(q * 0.7 + 77.0)) * 0.35);
-  col = mix(col, moss * (1.4 + n3), smoothstep(0.50, 0.70, n1) * 0.65);
+  #ifndef AK_NO_MOSS
+    col = mix(col, moss * (1.4 + n3), smoothstep(0.50, 0.70, n1) * 0.65);
+  #endif
   col = mix(col, soot * (1.0 + n3), smoothstep(0.58, 0.78, fbm(q * 0.55 + 31.0)) * 0.6);
   #ifndef SKIN_FLOOR
     float low = 1.0 - smoothstep(0.0, 1.5, vWPos.y);
-    col = mix(col, moss * (1.4 + n3), low * smoothstep(0.32, 0.68, n2) * 0.8);
+    #ifndef AK_NO_MOSS
+      col = mix(col, moss * (1.4 + n3), low * smoothstep(0.32, 0.68, n2) * 0.8);
+    #endif
     col = mix(col, soot * 1.2, smoothstep(2.0, 2.6, vWPos.y) * 0.35);
   #endif
   float th = h21(floor(vWPos.xz / 3.0) + 3.7);        // 칸마다 조금씩 다른 밝기와 색
@@ -66,19 +70,20 @@ const SKIN = `
 }
 `;
 // kind: 'floor' | 'wall' | 'plain'(질감만 두고 구멍만 뚫기). cutaway: 벽이 가리면 구멍
-function skinMaterial(src, kind, cutaway) {
+function skinMaterial(src, kind, cutaway, { brightness = 1, removeMoss = false } = {}) {
   const m = src.clone();
   PH ||= { floor: phTex('ph_floor.jpg'), wall: phTex('ph_wall.jpg') };
   m.onBeforeCompile = sh => {
     sh.uniforms.uCam = cut.uCam; sh.uniforms.uPlayer = cut.uPlayer; sh.uniforms.uPH = { value: kind === 'floor' ? PH.floor : PH.wall };
+    sh.uniforms.uSurfaceBrightness = { value: brightness };
     sh.vertexShader = 'varying vec3 vWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 akwp = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
         akwp = instanceMatrix * akwp;
       #endif
       vWPos = (modelMatrix * akwp).xyz;`);
-    let f = (kind === 'floor' ? '#define SKIN_FLOOR\n' : '') + 'varying vec3 vWPos;\nuniform vec3 uCam;\nuniform vec3 uPlayer;\nuniform sampler2D uPH;\n' + NOISE + sh.fragmentShader;
-    if (kind !== 'plain') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n' + SKIN);
+    let f = (kind === 'floor' ? '#define SKIN_FLOOR\n' : '') + (removeMoss ? '#define AK_NO_MOSS\n' : '') + 'varying vec3 vWPos;\nuniform vec3 uCam;\nuniform vec3 uPlayer;\nuniform sampler2D uPH;\nuniform float uSurfaceBrightness;\n' + NOISE + sh.fragmentShader;
+    if (kind !== 'plain') f = f.replace('#include <map_fragment>', '#include <map_fragment>\n' + SKIN.replace('diffuseColor.rgb = col;', 'diffuseColor.rgb = col * uSurfaceBrightness;'));
     if (cutaway) f = f.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       {
         vec3 ab = uPlayer - uCam; float t = dot(vWPos - uCam, ab) / dot(ab, ab);
@@ -90,8 +95,14 @@ function skinMaterial(src, kind, cutaway) {
       }`);
     sh.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => 'akSkin' + kind + (cutaway ? 'C' : '');
+  m.customProgramCacheKey = () => `akSkin${kind}${cutaway ? 'C' : ''}${removeMoss ? 'NM' : ''}${brightness}`;
   return m;
+}
+
+// 마을 등 다른 씬에서 던전과 같은 재질 텍스처를 재사용할 수 있게 한다.
+export function createDungeonSurfaceMaterial(src, kind, options = {}) {
+  const { cutaway = false, ...surfaceOptions } = options;
+  return skinMaterial(src, kind, cutaway, surfaceOptions);
 }
 
 // 조각(이름으로 찾기)을 월드 좌표로 구워서 {geo, mat} 로 돌려준다
