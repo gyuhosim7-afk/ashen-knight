@@ -50,7 +50,8 @@ export function eliteFor(floor, rand = Math.random) {
 // 방의 크기와 강도로 몹 수 정하기
 export function enemyCount(beat, floor, roomCells) {
   if (beat.type === 'teach' || beat.type === 'rest') return 0;
-  const n = Math.round(1 + beat.intensity * (3 + floor * 0.3));
-  return Math.max(1, Math.min(n, Math.floor(roomCells * 0.5)));
+  const big = Math.max(1, roomCells / 30);                     // 넓은 구역일수록 몹 무리가 많다(디아블로식)
+  const n = Math.round((1 + beat.intensity * (3 + floor * 0.3)) * big);
+  return Math.max(1, Math.min(n, Math.floor(roomCells * 0.5), 24));
 }
 export const chestChance = type => ({ teach: 1, rest: 1, combat: 0.25, gauntlet: 0.5, climax: 0 }[type] ?? 0);

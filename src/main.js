@@ -864,16 +864,18 @@ function buildFloor(n) {
   Inv.checkpoint = { floor: n, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex }; Inv.save();
   // 소품과 화로
   const placed = [];
+  const onFloor = (pos, rad = 0.6) => canStand(grid, pos.x, pos.z, rad);   // 깎인 모서리·기둥 덩어리 위에는 놓지 않는다
   rooms.forEach((rm, ri) => {
-    const nProps = 1 + Math.floor(r() * 2);
+    const areaK = Math.max(1, rm.w * rm.h / 40);                           // 넓은 구역은 소품도 많이
+    const nProps = Math.round((1 + Math.floor(r() * 2)) * areaK);
     for (let k = 0; k < nProps; k++) {
       const i = rm.x + 1 + Math.floor(r() * (rm.w - 2)), j = r() < 0.5 ? rm.y : rm.y + rm.h - 1;
       const [file, sc] = PROPS[Math.floor(r() * PROPS.length)];
       const pos = toWorld(i, j);
-      if (nearDoorway(pos) || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius)) continue;
+      if (!onFloor(pos, 0.3) || nearDoorway(pos) || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius)) continue;
       placeProp(file, pos, r() * 6.28, level, sc);
     }
-    const nDecor = 3 + Math.floor(r() * 4) + (rm.w * rm.h > 49 ? 2 : 0);
+    const nDecor = Math.round((3 + Math.floor(r() * 4)) * areaK);
     for (let k = 0; k < nDecor; k++) {
       const [file, sc, solid, where] = DECOR_W[Math.floor(r() * DECOR_W.length)];
       if (where === 'inside' && (rm.w < 4 || rm.h < 4)) continue;
@@ -885,7 +887,7 @@ function buildFloor(n) {
         const out = horiz ? new THREE.Vector3(0, 0, neg ? -1 : 1) : new THREE.Vector3(neg ? -1 : 1, 0, 0), tan = horiz ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
         pos = toWorld(i, j).addScaledVector(out, CELL / 2 - 0.75).addScaledVector(tan, (r() - 0.5) * 1.6);
       }
-      if (nearDoorway(pos) || pos.distanceTo(toWorld(rooms[0].cx, rooms[0].cy)) < 1.6 || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius)) continue;
+      if ((where === 'inside' ? !onFloor(pos, 0.9) : !onFloor(pos, 0.2)) || nearDoorway(pos) || pos.distanceTo(toWorld(rooms[0].cx, rooms[0].cy)) < 1.6 || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius)) continue;
       const m = placeProp(file, pos, r() * 6.28, level, sc, true);
       const rad = Math.max(m.userData.size.x, m.userData.size.z) * 0.5;
       if (placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + rad + 0.25)) { level.remove(m); continue; }
@@ -896,17 +898,20 @@ function buildFloor(n) {
       const bt = beats[ri].type, nCh = bt === 'rest' ? 2 : (bt === 'teach' || r() < chestChance(bt)) ? 1 : 0;
       for (let c = 0; c < nCh; c++) for (let t = 0; t < 10; t++) {
         const pos = toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2)));
-        if (nearDoorway(pos) || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius) || placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3) || (ri === 0 && pos.distanceTo(toWorld(rm.cx, rm.cy)) < 2.2)) continue;
+        if (!onFloor(pos, 0.9) || nearDoorway(pos) || (ri === rooms.length - 1 && pos.distanceTo(ep) < exitClearRadius) || placed.some(q => Math.hypot(q.x - pos.x, q.z - pos.z) < q.r + 1.3) || (ri === 0 && pos.distanceTo(toWorld(rm.cx, rm.cy)) < 2.2)) continue;
         placed.push({ x: pos.x, z: pos.z, r: 0.6 }); Loot.addChest(pos, r() * 6.28); break;
       }
-      if (bt === 'rest') for (let k = 0; k < 2; k++) spawnPickup(toWorld(rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2))));   // 회복도 놓아 둠
+      if (bt === 'rest') for (let k = 0; k < 2; k++) spawnPickup(toWorld(rm.cx + (k ? 1 : -1), rm.cy));   // 회복도 놓아 둠
     }
-    const corner = toWorld(rm.x, rm.y).add(new THREE.Vector3(-0.1, 0, -0.1));
-    if (!nearDoorway(corner)) {
+    // 화로: 구역 네 귀퉁이 중 바닥인 곳 몇 군데(넓은 구역을 밝힌다)
+    for (const [ci, cj] of [[rm.x + 1, rm.y + 1], [rm.x + rm.w - 2, rm.y + 1], [rm.x + 1, rm.y + rm.h - 2], [rm.x + rm.w - 2, rm.y + rm.h - 2]]) {
+    const corner = toWorld(ci, cj);
+    if (r() < 0.5 && onFloor(corner, 1.0) && !nearDoorway(corner)) {
       placeProp('env_brazier.glb', corner, r() * 6.28, level, 0.85, true);
       colliders.push({ x: corner.x, z: corner.z, r: 0.35 });
       const fire = glowSprite(fireTex, 1.6); fire.position.copy(corner).setY(1.55); level.add(fire);
       braziers.push({ pos: fire.position, s: fire, ph: r() * 10 });
+    }
     }
   });
   // 출구
@@ -921,16 +926,27 @@ function buildFloor(n) {
   exitBeam.position.copy(ep); level.add(exitBeam);
   // 몹: 방의 역할(beat)과 강도에 맞춰. 시작 방과 휴식 방은 비어 있고, 출구 수호방에 정예가 있다.
   const pool = poolFor(n); exitGuardsLeft = 0;
-  const put = (key, rm, spread = 1.0) => {
-    const i = rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2)), j = rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2));
-    const pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 1.2 * spread, 0, (r() - 0.5) * 1.2 * spread));
+  const put = (key, rm, spread = 1.0, near = null) => {
+    let pos;
+    for (let t = 0; t < 20; t++) {        // 바닥인 곳만. near가 있으면 그 둘레(무리 짓기)
+      const i = near ? near.i + Math.round((r() - 0.5) * 4) : rm.x + 1 + Math.floor(r() * Math.max(1, rm.w - 2));
+      const j = near ? near.j + Math.round((r() - 0.5) * 4) : rm.y + 1 + Math.floor(r() * Math.max(1, rm.h - 2));
+      pos = toWorld(i, j).add(new THREE.Vector3((r() - 0.5) * 1.2 * spread, 0, (r() - 0.5) * 1.2 * spread));
+      if (canStand(grid, pos.x, pos.z, 0.5)) break;
+      pos = toWorld(rm.cx, rm.cy);
+    }
     const e = new Enemy(key, pos, n); enemies.push(e); return e;
   };
   for (let ri = 0; ri < rooms.length; ri++) {
     const rm = rooms[ri], bt = beats[ri];
     if (bt.type === 'climax') { for (const key of eliteFor(n, r)) { put(key, rm, 1.4).exitGuard = true; exitGuardsLeft++; } continue; }
     const cnt = enemyCount(bt, n, rm.w * rm.h);
-    for (let k = 0; k < cnt; k++) put(pool[Math.floor(r() * pool.length)], rm);
+    // 디아블로식 무리: 3~5마리씩 한 곳에 모여 있다
+    let pack = null, left = 0;
+    for (let k = 0; k < cnt; k++) {
+      if (left <= 0) { pack = { i: rm.x + 2 + Math.floor(r() * Math.max(1, rm.w - 4)), j: rm.y + 2 + Math.floor(r() * Math.max(1, rm.h - 4)) }; left = 3 + Math.floor(r() * 3); }
+      put(pool[Math.floor(r() * pool.length)], rm, 1.0, pack); left--;
+    }
   }
   floorEnemyCount = enemies.length;
   if (exitGuardsLeft === 0) portalOpen = true;
