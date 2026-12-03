@@ -203,7 +203,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && SKILL_KEYS[e.code] && !Inv.open) queueSkill(SKILL_KEYS[e.code]);
   if (e.code === 'KeyE') input.skill = true;
   if (e.code === 'KeyI') { Inv.toggle(); }
-  if (e.code === 'KeyF' && !Inv.open) { if (nearGate()) enterDungeon(); else if (nearTownReturn()) enterTown(); else Loot.interact(); }
+  if (e.code === 'KeyF' && !Inv.open) { if (sceneMode === 'town') { if (nearGate()) enterDungeon(); } else if (nearTownReturn()) enterTown(); else Loot.interact(); }
   if (e.code === 'Escape') Screens.back();                      // 맨 위 창부터 하나씩 닫기
   if (e.code === 'KeyO') SettingsPanel.toggle();
   if (e.code === 'Enter' && Screens.top === 'enh' && !$('enhGo').disabled) $('enhGo').click();
