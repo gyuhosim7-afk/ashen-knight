@@ -1235,7 +1235,7 @@ function enterTown() {
   knight.play('idle'); cam.yaw = Math.PI; cam.pitch = 0.5; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
   scene.background = new THREE.Color(0x3a4258); scene.fog = new THREE.FogExp2(0x3a4258, 0.007); renderer.toneMappingExposure = 1.5;
   document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('exitArrow').classList.add('hidden');
-  $('lockHint').textContent = isTouch ? '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 문 앞에서 줍기 버튼=입장' : 'WASD 이동 · Space 구르기 · 1·2·3 스킬 · 중앙 바닥 포털에서 F=던전 입장';
+  $('lockHint').textContent = isTouch ? '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 중앙 바닥 포털에서 줍기 버튼=입장' : 'WASD 이동 · Space 구르기 · 1·2·3 스킬 · 중앙 바닥 포털에서 F=던전 입장';
   $('townGear').hidden = isTouch; $('townHint').textContent = townHintText(); message('잿빛 거리 — 안전한 마을', 2.2); refreshTownPanel(); updateHud(); updateGoldHud();
 }
 function enterDungeon() {
@@ -1249,7 +1249,7 @@ function enterDungeon() {
 }
 // 마을↔던전 이동은 화면 버튼이 아닌 월드 포털에서 F/줍기 버튼으로 처리한다.
 Inv.onChange = st => { applyEquip(st); refreshTownPanel(); };
-addEventListener('pagehide', () => { Inv.experience = heroXp; if (floor > 0 && (!Inv.checkpoint || Inv.checkpoint.floor !== floor)) Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex || 0 }; Inv.save(); Save.flush(); });
+addEventListener('pagehide', () => { Inv.experience = heroXp; if (floor > 0) Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex || 0 }; Inv.save(); Save.flush(); });
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);
