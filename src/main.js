@@ -1156,7 +1156,7 @@ function frame(now) {
     if ((cullT -= dt) <= 0 && level) { cullT = 0.2; cullChunks(level, player.pos.x, player.pos.z, 36); }
     enemies = enemies.filter(e => e.update(dt)); updateProjectiles(dt); updatePickups(dt); updateTrail(dt);
     Loot.update(dt, elapsed, input.alt, camera);
-    { const el = $('pickPrompt'); if (Loot.prompt && !Inv.open) { el.textContent = Loot.prompt; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
+    { const el = $('pickPrompt'); if (nearTownReturn() && !Inv.open) { el.textContent = isTouch ? '귀환 포털: 줍기 버튼으로 마을 이동' : 'F: 마을 귀환'; el.classList.remove('hidden'); } else if (Loot.prompt && !Inv.open) { el.textContent = Loot.prompt; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
   } else { const el = $('pickPrompt'); if (nearGate() && !Inv.open) { el.textContent = isTouch ? '중앙 바닥 포털: 줍기 버튼으로 던전 입장' : 'F: 바닥 포털 진입'; el.classList.remove('hidden'); } else el.classList.add('hidden'); }
   for (let i = fx.length - 1; i >= 0; i--) if (!fx[i].update(dt)) fx.splice(i, 1);
   // 출구
