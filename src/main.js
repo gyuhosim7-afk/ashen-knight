@@ -24,6 +24,7 @@ import { calculateSkillDamage, canUseSkill, SKILLS } from './new/skills.mjs';
 import { cellToCanvas, isGridFloor, worldToGridCell } from './new/minimap.mjs';
 import { collidersOutsideExit, findDoorwayCells } from './new/exit-clearance.mjs';
 import { startAutoUpdate } from './new/auto-update.mjs';
+import { joystickVector } from './new/joystick.mjs';
 import { Save } from './core/save.js';
 import { createTownWorld } from './town-world.js';
 
@@ -243,20 +244,58 @@ document.addEventListener('dblclick', e => e.preventDefault());
 
 // 터치: 왼쪽 절반 아무데나 누르면 조이스틱
 const stick = $('stick'), knob = $('knob');
-let stickId = null; const stickO = { x: 0, y: 0 }; const touchMove = new THREE.Vector2();
-document.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse' || stickId !== null || e.clientX > innerWidth * 0.55) return;
-  if (e.target.closest?.('button, input, #inv, #settings, #help')) return;
-  stickId = e.pointerId; stickO.x = e.clientX; stickO.y = e.clientY;
-  stick.style.left = (e.clientX - 65) + 'px'; stick.style.top = (e.clientY - 65) + 'px'; stick.style.bottom = 'auto';
+let stickId = null, stickSource = null; const stickO = { x: 0, y: 0 }; const touchMove = new THREE.Vector2();
+const ignoresStickTarget = target => target?.closest?.('button, input, #inv, #settings, #help, #townPanel');
+function startStick(id, x, y, target, source) {
+  if (stickId !== null || x > innerWidth * 0.55 || ignoresStickTarget(target)) return false;
+  stickId = id; stickSource = source; stickO.x = x; stickO.y = y;
+  stick.style.left = `${x - 65}px`; stick.style.top = `${y - 65}px`; stick.style.bottom = 'auto';
   stick.classList.add('on'); knob.style.transform = '';
+  return true;
+}
+function moveStick(id, x, y, source) {
+  if (id !== stickId || source !== stickSource) return false;
+  const v = joystickVector(stickO.x, stickO.y, x, y);
+  knob.style.transform = `translate(${v.offsetX}px,${v.offsetY}px)`;
+  touchMove.set(v.x, v.y);
+  return true;
+}
+function stopStick(id, source) {
+  if (id !== stickId || source !== stickSource) return false;
+  stickId = null; stickSource = null; touchMove.set(0, 0);
+  stick.classList.remove('on'); knob.style.transform = '';
+  return true;
+}
+document.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  startStick(e.pointerId, e.clientX, e.clientY, e.target, 'pointer');
 }, { capture: true });
 addEventListener('pointermove', e => {
-  if (e.pointerId !== stickId) return;
-  let dx = e.clientX - stickO.x, dy = e.clientY - stickO.y; const d = Math.hypot(dx, dy), max = 55;
-  if (d > max) { dx *= max / d; dy *= max / d; }
-  knob.style.transform = `translate(${dx}px,${dy}px)`; touchMove.set(dx / max, dy / max);
+  moveStick(e.pointerId, e.clientX, e.clientY, 'pointer');
 });
+// WKWebView/구형 모바일 웹뷰에서 Pointer Events가 전달되지 않는 경우를 위한 Touch Events 대체 경로.
+document.addEventListener('touchstart', e => {
+  if (stickId !== null) return;
+  const t = [...e.changedTouches].find(touch => touch.clientX <= innerWidth * 0.55);
+  if (!t || !startStick(t.identifier, t.clientX, t.clientY, e.target, 'touch')) return;
+  e.preventDefault();
+}, { capture: true, passive: false });
+document.addEventListener('touchmove', e => {
+  if (stickSource !== 'touch') return;
+  const t = [...e.changedTouches].find(touch => touch.identifier === stickId);
+  if (t && moveStick(t.identifier, t.clientX, t.clientY, 'touch')) e.preventDefault();
+}, { passive: false });
+const endTouchStick = e => {
+  for (const t of e.changedTouches) if (stopStick(t.identifier, 'touch')) break;
+};
+document.addEventListener('touchend', endTouchStick, { passive: true });
+document.addEventListener('touchcancel', endTouchStick, { passive: true });
+const clearStick = () => {
+  if (stickId === null) return;
+  stopStick(stickId, stickSource);
+};
+addEventListener('blur', clearStick);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearStick(); });
 // 터치: 오른쪽 절반을 손가락으로 끌면 마우스처럼 시점이 돈다(버튼 위는 제외)
 let lookId = null, lookX = 0, lookY = 0;
 canvas.addEventListener('pointerdown', e => {
@@ -272,7 +311,7 @@ addEventListener('pointermove', e => {
 });
 const endLook = e => { if (e.pointerId === lookId) lookId = null; };
 addEventListener('pointerup', endLook); addEventListener('pointercancel', endLook);
-const endStick = e => { if (e.pointerId !== stickId) return; stickId = null; touchMove.set(0, 0); stick.classList.remove('on'); };
+const endStick = e => stopStick(e.pointerId, 'pointer');
 addEventListener('pointerup', endStick); addEventListener('pointercancel', endStick);
 const touchBtn = { attack: false, block: false };
 function bindBtn(id, onDown, onUp) {
