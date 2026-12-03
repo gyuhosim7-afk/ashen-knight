@@ -660,12 +660,14 @@ function startSkill(skillId) {
   p.skillId = skillId; p.t = 0; p.didHit = false; p.hitSet.clear();
   const d = aimDirection(); if (d) faceToward(d.x, d.z);
   if (skillId === 'spin-slash') {
-    p.state = 'skill-spin'; sfx.swing(true); knight.play('skill-spin', { fade: 0.08, ts: 1.35, once: true });
+    p.state = 'skill-spin'; sfx.swing(true);
+    if (handsMode === 'one') knight.play('slash_3', { fade: 0.06, ts: 1.9, once: true });   // 칼·방패: 검 베기에 몸 한 바퀴를 더한다
+    else knight.play('skill-spin', { fade: 0.08, ts: 1.35, once: true });
   } else if (skillId === 'dash') {
     p.state = 'skill-dash'; p.skillDashDir.set(Math.sin(p.face), Math.cos(p.face));
-    sfx.roll(); knight.play('skill-dash', { fade: 0.06, ts: 1.5 });
+    sfx.roll(); knight.play(handsMode === 'one' ? 'run' : 'skill-dash', { fade: 0.06, ts: handsMode === 'one' ? 1.9 : 1.5 });
   } else {
-    p.state = 'skill-guard'; knight.play('skill-guard', { fade: 0.08 });
+    p.state = 'skill-guard'; knight.play(handsMode === 'one' ? 'block_idle' : 'skill-guard', { fade: 0.08 });
   }
   updateMp(); updateSkillHud();
   return true;
@@ -752,16 +754,16 @@ function updatePlayer(dt) {
     if (ct >= 0.6 && !p.didHit) { p.didHit = true; shieldBash(); }
     if (ct >= 1.0 || knight.clipEnded) { p.state = 'move'; p.skillId = null; }
   } else if (p.state === 'skill-spin') {
-    const ct = knight.clipTime;
-    if (ct >= 0.9 && !p.didHit) { p.didHit = true; playerAttackHit({ dmg: calculateSkillDamage('spin-slash', 15), reach: 3.8, cos: -1, heavy: true }); }
-    if (ct >= 1.9 || knight.clipEnded) { p.state = 'move'; p.skillId = null; }
+    const one = handsMode === 'one', ct = knight.clipTime;
+    if ((one ? p.t >= 0.26 : ct >= 0.9) && !p.didHit) { p.didHit = true; playerAttackHit({ dmg: calculateSkillDamage('spin-slash', 15), reach: 3.8, cos: -1, heavy: true }); }
+    if (one ? p.t >= 0.62 : (ct >= 1.9 || knight.clipEnded)) { p.state = 'move'; p.skillId = null; }
   } else if (p.state === 'skill-dash') {
     const from = p.pos.clone();
     movePlayer(p.skillDashDir.x * 12 * dt, p.skillDashDir.y * 12 * dt);
     hitDashTargets(from, p.pos);
     if (p.t >= 0.52) { p.state = 'move'; p.skillId = null; }
   } else if (p.state === 'skill-guard') {
-      knight.base('skill-guard');
+      knight.base(handsMode === 'one' ? 'block_idle' : 'skill-guard');
     const guard = SKILLS.find(s => s.id === 'guard-stance');
     if (p.t >= guard.durationSeconds) { p.state = 'move'; p.skillId = null; }
   } else if (p.state === 'attack') {
@@ -805,8 +807,10 @@ function updatePlayer(dt) {
   }
   input.attackPressed = false;
 
-  knight.root.rotation.y = p.face;
-  knight.body.rotation.set(roll, 0, 0);
+  const spinning = p.state === 'skill-spin' && handsMode === 'one';
+  const spinK = spinning ? Math.min(1, p.t / 0.5) : 0;
+  knight.root.rotation.y = p.face + (spinning ? Math.PI * 2 * (1 - Math.pow(1 - spinK, 2)) : 0);   // 몸 한 바퀴(처음엔 빠르게, 끝은 부드럽게)
+  knight.body.rotation.set(roll + (p.state === 'skill-dash' && handsMode === 'one' ? 0.42 : 0), 0, 0);   // 돌진은 앞으로 숙인다
   knight.body.position.y = KNIGHT_HEIGHT / 2;
   knight.flash(new THREE.Color(1, 0.1, 0.05), p.hurtT > 0 ? p.hurtT * 3 : 0);
 }
