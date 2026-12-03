@@ -123,6 +123,14 @@ function chunked(list, p, parent, kind, cutaway) {
   }
 }
 
+// 안개가 32m에서 끝나므로 그보다 먼 덩어리는 아예 그리지 않는다(폰 부담 감소). 그림자에도 같은 효과.
+export function cullChunks(group, x, z, range = 40) {
+  for (const im of group.children) {
+    const s = im.boundingSphere; if (!s) continue;
+    im.visible = Math.hypot(s.center.x - x, s.center.z - z) < range + s.radius;
+  }
+}
+
 const hash = (i, j) => { let h = (i * 374761393 + j * 668265263) >>> 0; h = ((h ^ (h >>> 13)) * 1274126177) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
 const DIRS = [[0, -1, 0], [0, 1, Math.PI], [1, 0, -Math.PI / 2], [-1, 0, Math.PI / 2]]; // [dx, dz, 벽이 방 쪽을 보게 하는 회전]
 

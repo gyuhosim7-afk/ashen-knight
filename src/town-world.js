@@ -3,6 +3,9 @@ import * as THREE from 'three';
 // 던전 엔진의 scene/renderer/카메라/기사 모델을 그대로 공유하는 마을 장면.
 export function createTownWorld(models) {
  const townGroup = new THREE.Group();
+ // 마을 전용 조명: 던전보다 밝게(저녁 하늘빛 + 따뜻한 햇살)
+ townGroup.add(new THREE.HemisphereLight(0xb6c0e0,0x3a302a,1.5));
+ { const sun=new THREE.DirectionalLight(0xffd9a0,1.9); sun.position.set(-22,34,-14); townGroup.add(sun); }
 const mat=(color,rough=.85,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
 const stone=mat(0x55565a), darkStone=mat(0x303238), timber=mat(0x34251d), timber2=mat(0x60432c), plaster=mat(0x9b8970), plaster2=mat(0x71685d), roof=mat(0x303943,.92), roof2=mat(0x41474b), iron=mat(0x252a30,.48,.65), gold=mat(0xa47a3c,.48,.45), glass= new THREE.MeshStandardMaterial({color:0xffb45d,emissive:0xd76a19,emissiveIntensity:1.3,roughness:.3}), water=new THREE.MeshStandardMaterial({color:0x526a72,metalness:.45,roughness:.22});
 const boxGeo=new THREE.BoxGeometry(1,1,1);
@@ -37,7 +40,7 @@ function building(name,x,z,w,d,h,kind='house'){
  box(g,stone,w*.28,h+1.35,-d*.2,.65,2.7,.7);box(g,darkStone,w*.28,h+2.75,-d*.2,.86,.22,.9);
  label(g,name,0,ridge+1.1,0);
  if(kind==='smith'){cyl(g,iron,-w*.3,.7,d/2+.9,.65,.7,.5);cyl(g,gold,-w*.3,1.0,d/2+.9,.48,.5,.12);box(g,iron,w*.34,1.0,d/2+.8,.8,.28,.55);}
- if(kind==='inn'){box(g,timber2,0,h+1.1,d/2+.5,2.1,.18,.12);label(g,'THE LAST EMBER',0,h+2.1,d/2+.7);}
+ if(kind==='inn'){box(g,timber2,0,h+1.1,d/2+.5,2.1,.18,.12);label(g,'마지막 불씨',0,h+2.1,d/2+.7);}
  return g;
 }
 // ground and paved lanes
@@ -56,13 +59,13 @@ function tower(x,z){cyl(townGroup,stone,x,3.4,z,3.3,3.7,6.8,10);cyl(townGroup,da
 tower(-43,-43);tower(43,-43);tower(-43,43);tower(43,43);
 // gatehouse
 for(const x of [-9,9]){box(townGroup,darkStone,x,4, -43,5,8,7);box(townGroup,stone,x,8.2,-43,6,.9,8);cyl(townGroup,roof,x,9.2,-43,3.2,.25,2.2,8);}
-box(townGroup,timber,0,6,-43,13,1,1.1);label(townGroup,'ASHEN GATE',0,8.1,-39.2);
+box(townGroup,timber,0,6,-43,13,1,1.1);label(townGroup,'잿빛 성문',0,8.1,-39.2);
 // buildings arranged around the square
-building('BLACKSMITH',-23,-17,12,10,7,'smith');
-building('LAST EMBER INN',22,-18,13,11,7,'inn');
-building('TRADER',-23,17,11,10,6,'house');
-building('STOREHOUSE',22,17,12,10,6,'house');
-building('CHAPEL',0,32,13,10,8,'chapel');
+building('대장간',-23,-17,12,10,7,'smith');
+building('마지막 불씨 여관',22,-18,13,11,7,'inn');
+building('상인',-23,17,11,10,6,'house');
+building('창고',22,17,12,10,6,'house');
+building('예배당',0,32,13,10,8,'chapel');
 // central fountain
 const fountain=new THREE.Group();fountain.position.set(0,0,0);townGroup.add(fountain);
 cyl(fountain,darkStone,0,.35,0,4.4,4.8,.7,12);cyl(fountain,stone,0,.72,0,3.9,4.1,.25,12);cyl(fountain,water,0,.9,0,3.45,3.45,.12,16);cyl(fountain,stone,0,1.6,0,.65,.8,1.5,8);cyl(fountain,gold,0,2.5,0,.95,.25,.35,8);sphere(fountain,water,0,2.95,0,.45);
@@ -97,5 +100,5 @@ function loadProps(){for(const f of propFiles){const model=models[f];if(!model)c
   if(Math.hypot(x,z)<4.9)return true;
   return trees.some(([tx,tz])=>Math.hypot(x-tx,z-tz)<1.5);
  }
- return {group:townGroup,blocked,spawn:new THREE.Vector3(0,0,-33),gate:new THREE.Vector3(0,0,-37)};
+ return {group:townGroup,blocked,spawn:new THREE.Vector3(0,0,-27),gate:new THREE.Vector3(0,0,-37)};
 }
