@@ -43,15 +43,35 @@ function building(name,x,z,w,d,h,kind='house'){
  if(kind==='inn'){box(g,timber2,0,h+1.1,d/2+.5,2.1,.18,.12);label(g,'마지막 불씨',0,h+2.1,d/2+.7);}
  return g;
 }
-// ground and paved lanes
-box(townGroup,mat(0x25282b),0,-.35,0,92,.7,92);
-const roadMat=mat(0x55504a), edgeMat=mat(0x37383a);
-box(townGroup,edgeMat,0,.015,0,15,.06,82);box(townGroup,roadMat,0,.05,0,12,.08,80);
-box(townGroup,edgeMat,0,.02,0,80,.06,14);box(townGroup,roadMat,0,.055,0,78,.08,11);
-// cobbles, deliberately varied
-const cobbleM=[mat(0x68615a),mat(0x777067),mat(0x4b4b4b),mat(0x5a5550)];
-for(let z=-37;z<=37;z+=2.1)for(let x=-36;x<=36;x+=2.1){if(Math.abs(x)<6.5||Math.abs(z)<5.8)continue;const o=box(townGroup,cobbleM[(Math.abs(Math.round(x*7+z*11)))%4],x,.13,z,1.65,.14,1.55);o.rotation.y=((x*13+z*7)%7)*.025;}
-for(let z=-34;z<34;z+=3.4)for(let x=-4.8;x<=4.8;x+=3.2){const o=box(townGroup,cobbleM[(Math.abs(Math.round(x+z)))%4],x,.15,z,2.7,.12,2.5);o.rotation.y=(z%3)*.035;}
+// 마을 바닥: 던전에서 사용하는 동일한 dk_floor 타일 메시를 재사용하되
+// 이끼/먼지 셰이더 없이 깨끗한 회색 석재 재질로 통일한다.
+box(townGroup,mat(0x25282b),0,-.35,0,96,.7,96);
+const floorModel=models['dk_floor.glb'];
+let floorTile=null;
+if(floorModel){
+ floorModel.updateMatrixWorld(true);
+ floorModel.traverse(o=>{if(!floorTile&&o.isMesh&&/floor_tile/i.test(o.name))floorTile=o;});
+}
+if(floorTile){
+ const tileGeo=floorTile.geometry.clone(); tileGeo.applyMatrix4(floorTile.matrixWorld);
+ const tileMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9,metalness:.015});
+ const cols=32,rows=32,tiles=new THREE.InstancedMesh(tileGeo,tileMat,cols*rows),dummy=new THREE.Object3D();
+ let ti=0;
+ for(let z=-46.5;z<=46.5;z+=3)for(let x=-46.5;x<=46.5;x+=3){
+  dummy.position.set(x,-.045,z);dummy.rotation.set(0,0,0);dummy.scale.set(1,1,1);dummy.updateMatrix();tiles.setMatrixAt(ti,dummy.matrix);
+  const shade=0.91+(((Math.abs(Math.round(x*17+z*29))%7)/6)*.12);
+  tiles.setColorAt(ti,new THREE.Color(shade,shade*1.005,shade*1.015));ti++;
+ }
+ tiles.instanceMatrix.needsUpdate=true;if(tiles.instanceColor)tiles.instanceColor.needsUpdate=true;
+ tiles.receiveShadow=true;townGroup.add(tiles);
+}else{
+ // 모델 누락 시에도 같은 크기의 깔끔한 석재 타일로 대체
+ const cleanTiles=[mat(0x777b7d),mat(0x85898a),mat(0x707477)];
+ for(let z=-46.5;z<=46.5;z+=3)for(let x=-46.5;x<=46.5;x+=3){
+  const k=Math.abs(Math.round(x*17+z*29))%cleanTiles.length;
+  box(townGroup,cleanTiles[k],x,-.045,z,2.94,.12,2.94);
+ }
+}
 // perimeter defensive walls, gate opening at south
 for(const x of [-43,43]){box(townGroup,stone,x,3,0,2.4,6,88);for(let z=-40;z<=40;z+=8){box(townGroup,darkStone,x,6.5,z,3.3,1.1,3.3);cyl(townGroup,stone,x,7.3,z,1.15,.95,1.1,6);}}
 for(const z of [-43,43]){if(z===-43){box(townGroup,stone,0,3,z,88,6,2.4)}else{box(townGroup,stone,-27,3,z,34,6,2.4);box(townGroup,stone,27,3,z,34,6,2.4);}}
