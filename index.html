@@ -16,25 +16,19 @@
 <body>
 <canvas id="game"></canvas>
 <style>
-#townLaunch{position:fixed;z-index:30;left:50%;transform:translateX(-50%);top:12px;padding:10px 15px;background:linear-gradient(180deg,#624426,#332317);border:1px solid #c39a5b;color:#f5dfb7;text-decoration:none;font: bold 14px Georgia,serif;letter-spacing:.04em;box-shadow:0 3px 14px #0009;border-radius:3px}
-#townLaunch:active{transform:translate(-50%,1px);filter:brightness(1.2)}
 #townPanel{position:fixed;z-index:28;left:16px;top:66px;width:min(300px,calc(100vw - 32px));padding:13px 15px;background:#100e0be8;border:1px solid #987448;box-shadow:0 4px 18px #0009;color:#ead8b0;font-size:12px;pointer-events:auto}
 #townPanel .townTitle{font:bold 17px Georgia,serif;color:#f0d49a;letter-spacing:.08em;margin-bottom:8px}
 #townPanel .townMeta{display:flex;flex-wrap:wrap;gap:8px;color:#e2c99b;margin-bottom:6px}
 #townGear[hidden]{display:none!important}#townPanel #townGear{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px;color:#bba987;margin:8px 0}
-#townEnter{width:100%;padding:10px;background:linear-gradient(180deg,#624426,#332317);border:1px solid #c39a5b;color:#f5dfb7;font-weight:bold;font-size:14px}
 body.town #minimapFrame,body.town #info{display:none!important}
-body.town #townLaunch{display:none!important}
 @media(pointer:coarse){#townGear{display:none}#townPanel .townMeta{margin-bottom:2px}}
 @media(max-width:650px){#townPanel{left:10px;top:62px;width:min(265px,calc(100vw - 20px));padding:9px 11px;font-size:11px}#townPanel .townTitle{font-size:15px}#townEnter{padding:8px;font-size:13px}}
 </style>
-<a id="townLaunch" href="#town">⌂ 마을</a>
 <section id="townPanel" class="hidden">
  <div class="townTitle">잿빛 거리</div>
  <div class="townMeta"><b id="townLevel">Lv. 1</b><span id="townGold">금화 0</span><span id="townBag">가방 0/30</span></div>
  <div id="townXp">0 XP</div>
  <div id="townGear"></div>
- <button id="townEnter">⚔ 던전 입장 (문 앞 F)</button>
  <p id="townHint" style="margin:8px 0 0;color:#bba987"></p>
 </section>
 
