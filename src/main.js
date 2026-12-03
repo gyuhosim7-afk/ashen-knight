@@ -852,7 +852,7 @@ function buildFloor(n) {
   clearFloor(); floor = n; Inv.noteFloor(n); floorKills = 0; portalOpen = false;
   const savedCheckpoint = Inv.checkpoint?.floor === n ? Inv.checkpoint : null;
   roomCheckpointSeed = savedCheckpoint?.seed ?? ((Date.now() ^ (n * 7919)) >>> 0);
-  const d = generate(roomCheckpointSeed); grid = d.grid; const r = d.rand;
+  const d = generate(roomCheckpointSeed); grid = d.grid; const r = d.rand; explored = new Uint8Array(N * N);
   const built = buildMeshes(d, M); level = built.group; scene.add(level);
   for (const tp of built.torches) { const f = glowSprite(fireTex, 1.1); f.position.copy(tp); level.add(f); braziers.push({ pos: f.position, s: f, ph: r() * 10 }); }
   const rooms = d.rooms; currentRooms = rooms; beats = makeBeats(rooms.length, n, r);
@@ -988,38 +988,48 @@ function awardExperience(enemyLevel) {
   floatText(player.pos, `+${gained} XP`, 'info');
 }
 const mapCanvas = $('minimap'), mapCtx = mapCanvas.getContext('2d');
+// 미니맵: 플레이어 주변 VIEW칸만, 가 본 곳만 밝힌다(디아블로식 탐험)
+const MAP_VIEW = 30, MAP_REVEAL = 5;
+let explored = new Uint8Array(N * N);
 function drawMinimap() {
   if (!grid || !mapCtx) return;
-  const size = mapCanvas.width, tile = size / N;
-  mapCtx.fillStyle = '#100d0b'; mapCtx.fillRect(0, 0, size, size);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    if (!isGridFloor(grid, i, j)) continue;
-    const cell = cellToCanvas(i, j, size);
-    mapCtx.fillStyle = '#78664c'; mapCtx.fillRect(cell.x, cell.y, cell.size + 0.25, cell.size + 0.25);
+  const size = mapCanvas.width, tile = size / MAP_VIEW;
+  const me = worldToGridCell(player.pos.x, player.pos.z);
+  if (me.inBounds) for (let dj = -MAP_REVEAL; dj <= MAP_REVEAL; dj++) for (let di = -MAP_REVEAL; di <= MAP_REVEAL; di++) {
+    const i = me.i + di, j = me.j + dj; if (i >= 0 && j >= 0 && i < N && j < N && di * di + dj * dj <= MAP_REVEAL * MAP_REVEAL) explored[j * N + i] = 1;
   }
-  if (portal?.center) {
-    const cell = worldToGridCell(portal.center.x, portal.center.z);
-    if (cell.inBounds) { const p = cellToCanvas(cell.i, cell.j, size); mapCtx.fillStyle = portalOpen ? '#ffdb58' : '#c94a3c'; mapCtx.fillRect(p.x + tile * 0.16, p.y + tile * 0.16, tile * 0.68, tile * 0.68); }
+  const oi = me.i - MAP_VIEW / 2, oj = me.j - MAP_VIEW / 2;
+  const at = (i, j) => ({ x: (i - oi) * tile, y: (j - oj) * tile });
+  mapCtx.fillStyle = '#100d0b'; mapCtx.fillRect(0, 0, size, size);
+  mapCtx.fillStyle = '#78664c';
+  for (let j = Math.max(0, oj); j < Math.min(N, oj + MAP_VIEW); j++) for (let i = Math.max(0, oi); i < Math.min(N, oi + MAP_VIEW); i++) {
+    if (!explored[j * N + i] || !isGridFloor(grid, i, j)) continue;
+    const p = at(i, j); mapCtx.fillRect(p.x, p.y, tile + 0.25, tile + 0.25);
+  }
+  const edge = (x, y) => ({ x: Math.max(tile, Math.min(size - tile, x)), y: Math.max(tile, Math.min(size - tile, y)) });
+  if (portal?.center) {     // 출구는 멀어도 가장자리에 표시
+    const c = worldToGridCell(portal.center.x, portal.center.z), p = edge(at(c.i, c.j).x + tile / 2, at(c.i, c.j).y + tile / 2);
+    mapCtx.fillStyle = portalOpen ? '#ffdb58' : '#c94a3c'; mapCtx.fillRect(p.x - tile * 0.6, p.y - tile * 0.6, tile * 1.2, tile * 1.2);
   }
   for (const enemy of enemies) {
     if (enemy.state === 'dead') continue;
-    const cell = worldToGridCell(enemy.pos.x, enemy.pos.z);
-    if (!cell.inBounds || !isGridFloor(grid, cell.i, cell.j)) continue;
-    const p = cellToCanvas(cell.i, cell.j, size);
-    mapCtx.fillStyle = enemy.exitGuard ? '#ff684d' : '#d34d45'; mapCtx.beginPath(); mapCtx.arc(p.x + tile / 2, p.y + tile / 2, tile * 0.32, 0, Math.PI * 2); mapCtx.fill();
+    const c = worldToGridCell(enemy.pos.x, enemy.pos.z);
+    if (!c.inBounds || !explored[c.j * N + c.i]) continue;
+    const p = at(c.i, c.j); if (p.x < 0 || p.y < 0 || p.x > size || p.y > size) continue;
+    mapCtx.fillStyle = enemy.exitGuard ? '#ff684d' : '#d34d45'; mapCtx.beginPath(); mapCtx.arc(p.x + tile / 2, p.y + tile / 2, tile * 0.4, 0, Math.PI * 2); mapCtx.fill();
   }
-  const cell = worldToGridCell(player.pos.x, player.pos.z);
-  if (cell.inBounds) {
-    const p = cellToCanvas(cell.i, cell.j, size); mapCtx.save(); mapCtx.translate(p.x + tile / 2, p.y + tile / 2); mapCtx.rotate(Math.PI - player.face);
-    mapCtx.fillStyle = '#8bd2ff'; mapCtx.beginPath(); mapCtx.moveTo(0, -tile * 0.8); mapCtx.lineTo(tile * 0.58, tile * 0.52); mapCtx.lineTo(0, tile * 0.25); mapCtx.lineTo(-tile * 0.58, tile * 0.52); mapCtx.closePath(); mapCtx.fill(); mapCtx.restore();
+  if (me.inBounds) {
+    const p = at(me.i, me.j); mapCtx.save(); mapCtx.translate(p.x + tile / 2, p.y + tile / 2); mapCtx.rotate(Math.PI - player.face);
+    mapCtx.fillStyle = '#8bd2ff'; mapCtx.beginPath(); mapCtx.moveTo(0, -tile * 0.9); mapCtx.lineTo(tile * 0.65, tile * 0.6); mapCtx.lineTo(0, tile * 0.28); mapCtx.lineTo(-tile * 0.65, tile * 0.6); mapCtx.closePath(); mapCtx.fill(); mapCtx.restore();
   }
 }
 // 출구 방향 화살표: 출구가 멀거나 화면 밖이면 가장자리에 보여 준다
+const EXIT_HINT_RANGE = 20;   // 출구가 이 거리(m) 안에 들어와야 화살표가 보인다
 function updateExitArrow() {
   const el = $('exitArrow'); if (!portal || player.hp <= 0) { el.classList.add('hidden'); return; }
   const v = portal.center.clone().sub(player.pos).setY(0), dist = v.length();
   const sc = portal.center.clone().setY(1.2).project(camera), onScreen = sc.z < 1 && Math.abs(sc.x) < 0.85 && Math.abs(sc.y) < 0.8;
-  if (dist < 6 || onScreen) { el.classList.add('hidden'); return; }
+  if (dist < 6 || dist > EXIT_HINT_RANGE || onScreen) { el.classList.add('hidden'); return; }   // 멀면 안 알려 준다: 직접 찾기
   const ang = Math.atan2(v.dot(camRight()), v.dot(camForward()));        // 0 = 정면, + = 오른쪽
   el.classList.remove('hidden'); el.classList.toggle('open', portalOpen);
   el.style.transform = 'translate(-50%, -50%)'; el.children[1].style.transform = `rotate(${ang}rad)`; el.firstElementChild.textContent = portalOpen ? '출구' : '출구(잠김)'; el.lastElementChild.textContent = Math.round(dist) + 'm';
@@ -1063,7 +1073,7 @@ function frame(now) {
     portal.glow.material.opacity = portalOpen ? 0.7 + Math.sin(elapsed * 4) * 0.3 : 0.15;
     if (exitBeam) { exitBeam.material.opacity = portalOpen ? 0.75 + Math.sin(elapsed * 3) * 0.15 : 0.18; exitBeam.material.color.setHex(portalOpen ? 0xffcc44 : 0xff3a2a); }
     updateExitArrow();
-    if ((minimapT -= dt) <= 0) { minimapT = 0.18; drawMinimap(); }
+    // 미니맵 없음: 길은 직접 찾는다(디아블로식 탐험)
     if (portalOpen && player.hp > 0 && player.pos.distanceTo(portal.center) < 1.5) { buildFloor(floor + 1); player.hp = Math.min(player.maxHp, player.hp + 30); updateHud(); }
   }
   // 화로 불빛: 가까운 4개만 켠다

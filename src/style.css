@@ -76,7 +76,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
   #skillBar { right: max(292px, calc(env(safe-area-inset-right) + 276px)); bottom: max(22px, env(safe-area-inset-bottom)); gap: 5px; }
   .skill-btn { width: 58px; min-width: 0; height: 52px; font-size: 12px; }
 }
-#minimapFrame { position: absolute; top: max(120px, calc(env(safe-area-inset-top) + 114px)); right: max(14px, env(safe-area-inset-right)); width: 142px; padding: 5px; border: 1px solid #80623c; border-radius: 4px; background: #100d0be0; box-shadow: 0 2px 12px #0009; color: #d8c8a0; font: 13px/1.2 "Apple SD Gothic Neo", sans-serif; }
+#minimapFrame { display: none !important; position: absolute; top: max(120px, calc(env(safe-area-inset-top) + 114px)); right: max(14px, env(safe-area-inset-right)); width: 142px; padding: 5px; border: 1px solid #80623c; border-radius: 4px; background: #100d0be0; box-shadow: 0 2px 12px #0009; color: #d8c8a0; font: 13px/1.2 "Apple SD Gothic Neo", sans-serif; }
 #minimapFrame b { display: block; padding: 0 2px 3px; color: #f2c04a; font-weight: normal; }
 #minimap { display: block; width: 130px; height: 130px; border: 1px solid #453724; image-rendering: pixelated; }
 .ilabel { position: absolute; transform: translate(-50%, -100%); padding: 1px 7px; font-size: 14px; font-weight: bold; white-space: nowrap; background: #000b; border: 1px solid #ffffff22; border-radius: 3px; text-shadow: 0 1px 2px #000; pointer-events: none; }

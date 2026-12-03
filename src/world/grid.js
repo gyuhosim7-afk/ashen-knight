@@ -1,6 +1,8 @@
 // 던전 칸 계산(화면 라이브러리 없이 쓰는 순수 모듈): 방·복도 만들기, 바닥 판정, 시야 검사.
 export const CELL = 3;      // 한 칸 = 3m (조각 크기에 맞춤)
-export const N = 36;
+export const N = 72;        // 72칸 × 3m = 216m 사방. 디아블로처럼 한 층을 크게
+export const ROOMS = 24;    // 한 층의 방 개수 목표
+export const LOOPS = 4;     // 길 순서와 별개로 더 잇는 샛길 수(되돌아가지 않아도 되게)
 
 export function rng(seed) {
   let s = seed >>> 0;
@@ -11,8 +13,9 @@ export function generate(seed) {
   const r = rng(seed);
   const grid = new Uint8Array(N * N); // 0 벽/빈곳, 1 바닥
   const rooms = [];
-  for (let tries = 0; tries < 300 && rooms.length < 9; tries++) {
-    const w = 3 + Math.floor(r() * 4), h = 3 + Math.floor(r() * 4);
+  for (let tries = 0; tries < 2500 && rooms.length < ROOMS; tries++) {
+    const big = r() < 0.2;                                         // 가끔 넓은 홀
+    const w = 3 + Math.floor(r() * (big ? 7 : 4)), h = 3 + Math.floor(r() * (big ? 7 : 4));
     const x = 2 + Math.floor(r() * (N - w - 4)), y = 2 + Math.floor(r() * (N - h - 4));
     if (rooms.some(o => x < o.x + o.w + 2 && x + w + 2 > o.x && y < o.y + o.h + 2 && y + h + 2 > o.y)) continue;
     rooms.push({ x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) });
@@ -33,6 +36,17 @@ export function generate(seed) {
     const stepJ = () => { while (j !== b.cy) { grid[j * N + i] = 1; j += Math.sign(b.cy - j); } };
     if (horizFirst) { stepI(); stepJ(); } else { stepJ(); stepI(); }
     grid[j * N + i] = 1;
+  }
+  // 샛길: 길 순서상 멀지만 실제로는 가까운 방끼리 몇 개 더 잇는다(막다른 길만 있는 미로가 되지 않게)
+  for (let k = 0, tries = 0; k < LOOPS && tries < 60; tries++) {
+    const ai = Math.floor(r() * order.length), a = order[ai];
+    let best = null, bd = 1e9;
+    order.forEach((b, bi) => { if (Math.abs(bi - ai) < 4) return; const d = Math.hypot(a.cx - b.cx, a.cy - b.cy); if (d < bd) { bd = d; best = b; } });
+    if (!best || bd > 18) continue;
+    let i = a.cx, j = a.cy;
+    while (i !== best.cx) { grid[j * N + i] = 1; i += Math.sign(best.cx - i); }
+    while (j !== best.cy) { grid[j * N + i] = 1; j += Math.sign(best.cy - j); }
+    k++;
   }
   return { grid, rooms: order, rand: r };
 }
