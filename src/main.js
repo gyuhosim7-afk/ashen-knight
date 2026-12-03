@@ -244,12 +244,13 @@ document.addEventListener('dblclick', e => e.preventDefault());
 // 터치: 왼쪽 절반 아무데나 누르면 조이스틱
 const stick = $('stick'), knob = $('knob');
 let stickId = null; const stickO = { x: 0, y: 0 }; const touchMove = new THREE.Vector2();
-canvas.addEventListener('pointerdown', e => {
+document.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' || stickId !== null || e.clientX > innerWidth * 0.55) return;
+  if (e.target.closest?.('button, input, #inv, #settings, #help')) return;
   stickId = e.pointerId; stickO.x = e.clientX; stickO.y = e.clientY;
   stick.style.left = (e.clientX - 65) + 'px'; stick.style.top = (e.clientY - 65) + 'px'; stick.style.bottom = 'auto';
   stick.classList.add('on'); knob.style.transform = '';
-});
+}, { capture: true });
 addEventListener('pointermove', e => {
   if (e.pointerId !== stickId) return;
   let dx = e.clientX - stickO.x, dy = e.clientY - stickO.y; const d = Math.hypot(dx, dy), max = 55;
