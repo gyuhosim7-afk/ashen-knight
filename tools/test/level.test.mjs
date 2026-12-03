@@ -26,10 +26,18 @@ test('500개 던전: 시작 방에는 몹이 없고, 모든 몹 종류가 실제
   }
 });
 
-test('1층에는 정예(뿔 악마, 심연 수호자)가 나오지 않고 2층부터 출구 수호방에 나온다', () => {
-  for (let f = 1; f <= 12; f++) { const names = [...poolFor(f)]; assert.ok(!names.includes('abyssal') && !names.includes('guardian')); }
-  assert.ok(!eliteFor(1).some(k => ENEMY_TYPES[k].hp >= 200));
-  assert.ok(eliteFor(2).some(k => ENEMY_TYPES[k].hp >= 200));
+test('5층마다 한 막: 같은 막 안에서는 몹 구성이 같고 막이 바뀌면 달라진다. 보통 무리에는 정예가 없다', () => {
+  for (let f = 1; f <= 40; f++) {
+    assert.ok(!poolFor(f).some(k => ENEMY_TYPES[k].heavy), `${f}층 보통 무리에 정예`);
+    assert.deepEqual(poolFor(f), poolFor(Math.floor((f - 1) / 5) * 5 + 1));
+  }
+  assert.notDeepEqual(poolFor(1), poolFor(6));
+  assert.deepEqual(poolFor(31), poolFor(1));   // 30층 뒤로는 처음 막부터 다시
+});
+
+test('막의 첫 층 출구 수호는 정예 없이, 그 뒤 층부터 정예(hp 200 이상)가 나온다', () => {
+  for (const f of [1, 6, 11, 16, 21, 26]) assert.ok(!eliteFor(f).some(k => ENEMY_TYPES[k].hp >= 200), `${f}층`);
+  for (const f of [2, 5, 7, 10, 15, 20, 25, 30]) assert.ok(eliteFor(f).some(k => ENEMY_TYPES[k].heavy), `${f}층`);
 });
 
 test('몹 수는 강도에 비례하고 방이 좁으면 줄어든다', () => {

@@ -31,7 +31,7 @@ export function table(floors = [1, 2, 3, 5, 8, 10]) {
   for (const f of floors) {
     const st = typicalStats(f), hit = avgHit(NORMAL_HIT, st);
     for (const [key, T] of Object.entries(ENEMY_TYPES)) {
-      const kind = T.hp >= 130 ? 'elite' : 'normal', hp = enemyHp(T, f), d = damageTaken(enemyDmg(T, f), st.def);
+      const kind = T.heavy ? 'elite' : 'normal', hp = enemyHp(T, f), d = damageTaken(enemyDmg(T, f), st.def);
       rows.push({ floor: f, enemy: key, kind, playerHp: Math.round(st.hp), hit: +hit.toFixed(1), kill: +(hp / hit).toFixed(1), survive: +(st.hp / d).toFixed(1) });
     }
   }

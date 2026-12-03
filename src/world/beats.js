@@ -1,5 +1,6 @@
 // 층의 리듬(level-design 스킬): 방마다 역할(beat)과 강도(0~1)를 주고, 그에 맞게 몹과 상자를 놓는다.
 // 방 순서는 generate()가 준 길 순서(처음=시작 방, 마지막=출구 방)예요.
+import { ENEMY_TYPES, actOf, FLOORS_PER_ACT } from '../data/enemies.js';
 export const TYPES = { teach: '안전한 시작', combat: '전투', gauntlet: '도전', rest: '휴식', climax: '출구 수호' };
 const MIDDLE = ['combat', 'combat', 'gauntlet', 'rest'];   // 가운데 방들의 반복 순서(톱니 모양 긴장)
 const BASE = { teach: 0.1, combat: 0.5, gauntlet: 0.8, rest: 0.15, climax: 1.0 };
@@ -33,18 +34,16 @@ export function pacingProblems(beats, high = 0.7, maxHighRun = 2) {
   return out;
 }
 
-// 층 번호별 몹 구성. 1층은 약한 몹만, 2층부터 마법사와 타락 천사, 정예는 출구 수호방에서만.
-export function poolFor(floor) {
-  const p = ['rotwalker', 'rotwalker', 'wolf', 'imp'];
-  if (floor >= 1) p.push('legion');
-  if (floor >= 2) p.push('necro', 'legion');
-  if (floor >= 3) p.push('apostate');
-  return p;
-}
+// 층 번호별 몹 구성: 5층마다 한 막(드라이브 몹 팩 하나), 정예(heavy)는 출구 수호방에서만.
+export function poolFor(floor) { return [...actOf(floor).pool]; }
 export function eliteFor(floor, rand = Math.random) {
-  if (floor < 2) return ['legion', 'legion', 'apostate'];                       // 1층 출구 수호: 가장 센 보통 몹들
-  if (floor < 4) return [rand() < 0.5 ? 'abyssal' : 'guardian', 'rotwalker', 'imp'];
-  return ['abyssal', 'guardian', 'necro'];
+  const a = actOf(floor), inAct = (floor - 1) % FLOORS_PER_ACT;
+  const pick = arr => arr[Math.floor(rand() * arr.length)];
+  // 막의 첫 층: 그 막의 보통 몹 중 센 것들. 그 뒤로는 정예 1마리 + 호위, 막의 마지막 층은 정예 2마리.
+  const strong = [...new Set(a.pool)].sort((x, y) => ENEMY_TYPES[y].hp - ENEMY_TYPES[x].hp);
+  if (inAct === 0) return [strong[0], strong[0], strong[1] || strong[0]];
+  if (inAct === FLOORS_PER_ACT - 1) return [pick(a.heavy), pick(a.heavy), strong[0]];
+  return [pick(a.heavy), strong[0], pick(a.pool)];
 }
 
 // 방의 크기와 강도로 몹 수 정하기
