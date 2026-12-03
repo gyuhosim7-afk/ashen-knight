@@ -66,10 +66,13 @@ building('마지막 불씨 여관',22,-18,13,11,7,'inn');
 building('상인',-23,17,11,10,6,'house');
 building('창고',22,17,12,10,6,'house');
 building('예배당',0,32,13,10,8,'chapel');
-// central fountain
-const fountain=new THREE.Group();fountain.position.set(0,0,0);townGroup.add(fountain);
-cyl(fountain,darkStone,0,.35,0,4.4,4.8,.7,12);cyl(fountain,stone,0,.72,0,3.9,4.1,.25,12);cyl(fountain,water,0,.9,0,3.45,3.45,.12,16);cyl(fountain,stone,0,1.6,0,.65,.8,1.5,8);cyl(fountain,gold,0,2.5,0,.95,.25,.35,8);sphere(fountain,water,0,2.95,0,.45);
-for(let i=0;i<4;i++){const a=i*Math.PI/2;cyl(fountain,stone,Math.cos(a)*3.6,.95,Math.sin(a)*3.6,.3,.3,.45,8);}
+// 중앙 바닥 던전 포털: 지면에 매립된 원형 석재 링과 룬
+const dungeonGate=new THREE.Group();dungeonGate.position.set(0,.09,0);townGroup.add(dungeonGate);
+cyl(dungeonGate,darkStone,0,-.04,0,4.15,4.35,.28,16);cyl(dungeonGate,iron,0,.10,0,3.55,3.7,.12,16);
+const gateRing=new THREE.Mesh(new THREE.TorusGeometry(3.25,.16,12,72),new THREE.MeshStandardMaterial({color:0x9a6b37,emissive:0x8a3b16,emissiveIntensity:1.1,metalness:.7,roughness:.28}));gateRing.rotation.x=-Math.PI/2;gateRing.position.y=.19;dungeonGate.add(gateRing);
+const gateCore=new THREE.Mesh(new THREE.CircleGeometry(3.08,64),new THREE.MeshStandardMaterial({color:0x17232a,emissive:0x123d4b,emissiveIntensity:.8,transparent:true,opacity:.86,metalness:.4,roughness:.3,side:THREE.DoubleSide}));gateCore.rotation.x=-Math.PI/2;gateCore.position.y=.17;dungeonGate.add(gateCore);
+for(let i=0;i<12;i++){const a=i*Math.PI/6;const rune=cyl(dungeonGate,gold,Math.cos(a)*3.72,.20,Math.sin(a)*3.72,.12,.12,.10,6);rune.rotation.z=Math.PI/2;}
+const gateLight=new THREE.PointLight(0x2d9eb8,18,13);gateLight.position.set(0,1.2,0);dungeonGate.add(gateLight);
 // stalls, crates and canvas awnings
 function stall(x,z,color){const g=new THREE.Group();g.position.set(x,0,z);townGroup.add(g);for(const xx of [-1.7,1.7])for(const zz of [-1,1])box(g,timber,xx,1.7,zz,.16,3.4,.16);box(g,timber2,0,1.25,0,4, .25,2.5);box(g,mat(color),0,3.15,0,4.4,.18,2.9);for(let i=0;i<5;i++)box(g,i%2?plaster:mat(color),-1.8+i*.9,2.5,0,.88,1.25,2.55);return g;}
 stall(-10,-17,0x7d3027);stall(10,17,0x4c5960);stall(10,-17,0x76613d);
@@ -97,8 +100,8 @@ function loadProps(){for(const f of propFiles){const model=models[f];if(!model)c
  function blocked(x,z){
   if(x < -40||x>40||z < -40||z>40)return true;
   if(obstacles.some(([bx,bz,rx,rz])=>Math.abs(x-bx)<rx&&Math.abs(z-bz)<rz))return true;
-  if(Math.hypot(x,z)<4.9)return true;
+  if(Math.hypot(x,z)<2.65)return true;
   return trees.some(([tx,tz])=>Math.hypot(x-tx,z-tz)<1.5);
  }
- return {group:townGroup,blocked,spawn:new THREE.Vector3(0,0,-27),gate:new THREE.Vector3(0,0,-37)};
+ return {group:townGroup,blocked,spawn:new THREE.Vector3(0,0,-27),gate:new THREE.Vector3(0,0,0)};
 }
