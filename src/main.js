@@ -759,6 +759,7 @@ function nearGate() { return sceneMode === 'town' && townWorld && Math.hypot(pla
 function nearTownReturn() { return sceneMode === 'dungeon' && townReturnPos && Math.hypot(player.pos.x - townReturnPos.x, player.pos.z - townReturnPos.z) < 2.8; }
 function updatePlayer(dt) {
   const p = player; readInput();
+  if (sceneMode === 'town') { input.skillRequest = null; input.skill = false; input.roll = false; input.attackPressed = false; }
   if (Screens.paused) { input.skillRequest = null; input.skill = false; input.roll = false; input.attackPressed = false; return; }
   if (p.hp <= 0) return;
   p.t += dt; p.hurtT -= dt;
