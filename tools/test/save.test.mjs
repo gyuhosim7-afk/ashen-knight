@@ -6,13 +6,13 @@ import { createSave, SAVE_VERSION } from '../../src/core/save.js';
 import { isValidItem, starterEquip } from '../../src/data/items.js';
 
 const fake = () => { const m = new Map(); return { m, getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }; };
-const base = () => ({ gold: 7, scrolls: { enh: 2, prot: 1 }, floorBest: 3, experience: 1234, checkpoint: { floor: 3, seed: 123456, roomIndex: 4 }, nextId: 9, bag: [null], equip: starterEquip() });
+const base = () => ({ gold: 7, scrolls: { enh: 2, prot: 1 }, floorBest: 3, experience: 1234, checkpoint: { floor: 3, seed: 123456, roomIndex: 0 }, lastRoom: { floor: 3, seed: 123456, roomIndex: 4 }, nextId: 9, bag: [null], equip: starterEquip() });
 
 test('왕복: 저장하고 다시 불러오면 같다, 정수는 정수로', () => {
   const st = fake(), s = createSave(st); s.isItem = isValidItem;
   s.set(base()); assert.ok(s.flush());
   const l = createSave(st); l.isItem = isValidItem; const d = l.load();
-  assert.equal(d.v, SAVE_VERSION); assert.equal(d.gold, 7); assert.ok(Number.isInteger(d.gold)); assert.equal(d.scrolls.enh, 2); assert.equal(d.experience, 1234); assert.deepEqual(d.checkpoint, base().checkpoint); assert.equal(d.equip.weapon.baseId, 'blade1');
+  assert.equal(d.v, SAVE_VERSION); assert.equal(d.gold, 7); assert.ok(Number.isInteger(d.gold)); assert.equal(d.scrolls.enh, 2); assert.equal(d.experience, 1234); assert.deepEqual(d.checkpoint, base().checkpoint); assert.deepEqual(d.lastRoom, base().lastRoom); assert.equal(d.equip.weapon.baseId, 'blade1');
 });
 
 test('두 번 저장하면 첫 번째가 .bak에 남고, 본 파일이 손상되면 .bak을 불러온다', () => {
@@ -54,6 +54,16 @@ test('방 체크포인트는 정상 형식만 유지하고 손상된 값은 버�
   const st = fake(), s = createSave(st);
   st.m.set('ashen.save', JSON.stringify({ v: SAVE_VERSION, ...base(), checkpoint: { floor: 0, seed: -1, roomIndex: 99 } }));
   assert.equal(s.load().checkpoint, null);
+});
+
+test('v4 저장의 기존 방 체크포인트를 최근 방으로 보존하고 층 시작점으로 이주한다', () => {
+  const st = fake(), s = createSave(st); s.isItem = isValidItem;
+  const oldRoom = { floor: 7, seed: 89123, roomIndex: 5 };
+  st.m.set('ashen.save', JSON.stringify({ v: 4, ...base(), checkpoint: oldRoom, lastRoom: undefined }));
+  const d = s.load();
+  assert.equal(d.v, SAVE_VERSION);
+  assert.deepEqual(d.checkpoint, { ...oldRoom, roomIndex: 0 });
+  assert.deepEqual(d.lastRoom, oldRoom);
 });
 
 test('저장 공간이 꽉 차서 쓰기가 실패하면 알리고 게임은 계속된다', () => {

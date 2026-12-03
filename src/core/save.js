@@ -1,6 +1,6 @@
 // 저장: 버전 번호, 이전 저장본(.bak) 보관, 불러올 때 검사·이주. 지금은 브라우저(localStorage)에 저장하고,
 // 계정 저장(서버)은 Save.remote에 연결해요.
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const KEY = 'ashen.save';
 
 // 버전 N → N+1로 바꾸는 함수들. 한 번 만든 이주는 지우지 않아요(옛 저장본이 남아 있을 수 있어서).
@@ -8,6 +8,13 @@ export const MIGRATIONS = {
   1: d => { d.scrolls = { enh: 0, prot: 0, ...(d.scrolls || {}) }; d.floorBest = d.floorBest || 1; return d; },   // 1→2: 주문서, 최고 층
   2: d => { d.experience = Number.isFinite(d.experience) ? d.experience : 0; return d; },
   3: d => { d.checkpoint = d.checkpoint ?? null; return d; },
+  4: d => {
+    const previousRoom = d.lastRoom ?? d.checkpoint ?? null;
+    const floorStart = d.checkpoint ?? previousRoom;
+    d.lastRoom = previousRoom;
+    d.checkpoint = floorStart ? { ...floorStart, roomIndex: 0 } : null;
+    return d;
+  },
 };
 
 export function migrate(data) {
@@ -22,11 +29,12 @@ const num = (x, lo, hi, dflt) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo,
 // 불러온 데이터를 검사하고 고친다. isItem(it)이 거짓인 아이템은 버린다(저장 전체를 버리지 않음).
 export function validate(d, isItem = () => true) {
   const out = { v: SAVE_VERSION, gold: Math.floor(num(d.gold, 0, 1e12, 0)), floorBest: Math.floor(num(d.floorBest, 1, 999, 1)), nextId: Math.floor(num(d.nextId, 1, 1e12, 1)), experience: Math.floor(num(d.experience, 0, 1e12, 0)) };
-  const cp = d.checkpoint;
-  out.checkpoint = cp && Number.isInteger(cp.floor) && cp.floor >= 1 && cp.floor <= 999 &&
-    Number.isInteger(cp.seed) && cp.seed >= 0 && cp.seed <= 0xffffffff &&
-    Number.isInteger(cp.roomIndex) && cp.roomIndex >= 0 && cp.roomIndex < 9
-    ? { floor: cp.floor, seed: cp.seed, roomIndex: cp.roomIndex } : null;
+  const validLocation = (location, floorStart = false) => location && Number.isInteger(location.floor) && location.floor >= 1 && location.floor <= 999 &&
+    Number.isInteger(location.seed) && location.seed >= 0 && location.seed <= 0xffffffff &&
+    Number.isInteger(location.roomIndex) && location.roomIndex >= 0 && location.roomIndex < 9 && (!floorStart || location.roomIndex === 0)
+    ? { floor: location.floor, seed: location.seed, roomIndex: location.roomIndex } : null;
+  out.checkpoint = validLocation(d.checkpoint, true);
+  out.lastRoom = validLocation(d.lastRoom);
   out.scrolls = { enh: Math.floor(num(d.scrolls?.enh, 0, 99999, 0)), prot: Math.floor(num(d.scrolls?.prot, 0, 99999, 0)) };
   let dropped = 0;
   out.bag = (Array.isArray(d.bag) ? d.bag : []).slice(0, 30).map(it => (it && isItem(it) ? it : (it ? (dropped++, null) : null)));

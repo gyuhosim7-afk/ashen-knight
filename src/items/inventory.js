@@ -10,7 +10,7 @@ export const iconOf = b => b.model ? 'assets/icons/' + b.model.replace('.glb', '
 const $ = id => document.getElementById(id);
 
 export const Inv = {
-  gold: 0, scrolls: { enh: 0, prot: 0 }, experience: 0, checkpoint: null, bag: Array(BAG_SIZE).fill(null), equip: {}, stats: null, enhTarget: null,
+  gold: 0, scrolls: { enh: 0, prot: 0 }, experience: 0, checkpoint: null, lastRoom: null, bag: Array(BAG_SIZE).fill(null), equip: {}, stats: null, enhTarget: null,
   open: false, sel: null,
   onChange: () => {}, onDrop: () => {}, say: () => {}, onToggle: () => {},
 
@@ -19,7 +19,7 @@ export const Inv = {
     Save.isItem = isValidItem; Save.hooks.warn = t => this.say(t); Save.hooks.error = t => this.say(t);
     const d = Save.load();
     if (d) {
-      this.gold = d.gold; this.scrolls = d.scrolls; this.floorBest = d.floorBest; this.experience = d.experience || 0; this.checkpoint = d.checkpoint || null;
+      this.gold = d.gold; this.scrolls = d.scrolls; this.floorBest = d.floorBest; this.experience = d.experience || 0; this.checkpoint = d.checkpoint || null; this.lastRoom = d.lastRoom || null;
       this.bag = d.bag.concat(Array(BAG_SIZE)).slice(0, BAG_SIZE).map(x => x || null);
       this.equip = d.equip;
       setNextId(d.nextId);
@@ -33,7 +33,7 @@ export const Inv = {
 
   floorBest: 1,
   noteFloor(n) { if (n > this.floorBest) { this.floorBest = n; this.save(); } },
-  save() { Save.set({ gold: this.gold, scrolls: this.scrolls, floorBest: this.floorBest, experience: this.experience, checkpoint: this.checkpoint, bag: this.bag, equip: this.equip, nextId: nextId() }); },
+  save() { Save.set({ gold: this.gold, scrolls: this.scrolls, floorBest: this.floorBest, experience: this.experience, checkpoint: this.checkpoint, lastRoom: this.lastRoom, bag: this.bag, equip: this.equip, nextId: nextId() }); },
   addScroll(kind, n = 1) { this.scrolls[kind] += n; this.save(); this.renderGold(); if (this.enhTarget) this.renderEnh(); },
   recalc() { this.stats = computeStats(this.equip); this.onChange(this.stats); this.save(); this.render(); },
   bagFree() { return this.bag.findIndex(x => !x); },

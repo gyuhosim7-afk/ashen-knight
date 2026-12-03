@@ -389,6 +389,11 @@ let heroXp = Inv.experience || 0;
 let heroLevel = resolveExperience(heroXp).level;
 let autoUpdater = null;
 let checkpointReloadSafe = false;
+function applyPendingUpdateAtCheckpoint() {
+  checkpointReloadSafe = true;
+  try { return autoUpdater?.tryApply() || false; }
+  finally { checkpointReloadSafe = false; }
+}
 player.level = heroLevel; player.experience = heroXp;
 function applyProgressionStats({ healHp = 0, refillMp = 0 } = {}) {
   const bonus = levelUpBonuses(1, heroLevel);
@@ -923,7 +928,10 @@ function playerDie() {
     
   }, 1800);
 }
-$('retry').addEventListener('click', () => { $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle'); goFloor(Inv.checkpoint?.floor || 1); });
+$('retry').addEventListener('click', () => {
+  $('dead').classList.add('hidden'); kills = 0; player.hp = player.maxHp; player.mp = player.maxMp; updateMp(); player.state = 'move'; knight.play('idle');
+  Inv.lastRoom = null; Inv.save(); goFloor(Inv.checkpoint?.floor || 1);
+});
 
 // ---------- 막(5층 묶음)별 몹 모델 불러오기 ----------
 // 처음엔 1막 몹만 받고, 새 막에 들어갈 때 그 막 몹을 받는다(다음 막은 미리 뒤에서 받아 둔다).
@@ -960,13 +968,14 @@ const DECOR = [
 const DECOR_W = DECOR.flatMap(d => Array(d[4]).fill(d));
 function buildFloor(n) {
   clearFloor(); floor = n; Inv.noteFloor(n); floorKills = 0; portalOpen = false;
-  const savedCheckpoint = Inv.checkpoint?.floor === n ? Inv.checkpoint : null;
-  roomCheckpointSeed = savedCheckpoint?.seed ?? ((Date.now() ^ (n * 7919)) >>> 0);
+  const savedRoom = Inv.lastRoom?.floor === n ? Inv.lastRoom : null;
+  const savedFloorStart = Inv.checkpoint?.floor === n && (!savedRoom || Inv.checkpoint.seed === savedRoom.seed) ? Inv.checkpoint : null;
+  roomCheckpointSeed = savedRoom?.seed ?? savedFloorStart?.seed ?? ((Date.now() ^ (n * 7919)) >>> 0);
   const d = generate(roomCheckpointSeed); grid = d.grid; const r = d.rand; explored = new Uint8Array(N * N);
   const built = buildMeshes(d, M); level = built.group; scene.add(level);
   for (const tp of built.torches) { const f = glowSprite(fireTex, 1.1); f.position.copy(tp); level.add(f); braziers.push({ pos: f.position, s: f, ph: r() * 10 }); }
   const rooms = d.rooms; currentRooms = rooms; beats = makeBeats(rooms.length, n, r);
-  roomCheckpointIndex = savedCheckpoint && savedCheckpoint.roomIndex < rooms.length ? savedCheckpoint.roomIndex : 0;
+  roomCheckpointIndex = savedRoom && savedRoom.seed === roomCheckpointSeed && savedRoom.roomIndex < rooms.length ? savedRoom.roomIndex : 0;
   const last = rooms[rooms.length - 1], ep = toWorld(last.cx, last.cy), exitClearRadius = 3.3;
   const doorwayCenters = findDoorwayCells(grid, rooms).map(({ i, j }) => toWorld(i, j));
   const nearDoorway = pos => doorwayCenters.some(p => Math.hypot(p.x - pos.x, p.z - pos.z) < 1.9);
@@ -977,7 +986,8 @@ function buildFloor(n) {
    const returnRing = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.12, 10, 40), new THREE.MeshStandardMaterial({color:0x5ca6bd, emissive:0x1c718e, emissiveIntensity:1.8, metalness:.65, roughness:.3})); returnRing.rotation.x = -Math.PI / 2; townReturnPortal.add(returnRing);
    const returnCore = new THREE.Mesh(new THREE.CircleGeometry(1.12, 40), new THREE.MeshBasicMaterial({color:0x173e52, transparent:true, opacity:.72, side:THREE.DoubleSide})); returnCore.rotation.x = -Math.PI / 2; returnCore.position.y = .015; townReturnPortal.add(returnCore);
    const returnLight = new THREE.PointLight(0x45bde0, 8, 7); returnLight.position.y = 1.2; townReturnPortal.add(returnLight); level.add(townReturnPortal);
-  Inv.checkpoint = { floor: n, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex }; Inv.save();
+  Inv.checkpoint = savedFloorStart || { floor: n, seed: roomCheckpointSeed, roomIndex: 0 };
+  Inv.lastRoom = { floor: n, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex }; Inv.save();
   // 소품과 화로
   const placed = [];
   const onFloor = (pos, rad = 0.6) => canStand(grid, pos.x, pos.z, rad);   // 깎인 모서리·기둥 덩어리 위에는 놓지 않는다
@@ -1068,6 +1078,7 @@ function buildFloor(n) {
   if (exitGuardsLeft === 0) portalOpen = true;
   drawMinimap();
   updateHud(); message((n - 1) % 5 === 0 ? `${n}층 — ${actOf(n).name}에 들어섰다` : `${n}층 — ${actOf(n).name}`, 2.4);
+  applyPendingUpdateAtCheckpoint();
 }
 
 function updateGoldHud() { $('goldHud').textContent = `금화 ${Inv.gold.toLocaleString()}`; }
@@ -1078,8 +1089,9 @@ function saveEnteredRoom() {
   const roomIndex = currentRooms.findIndex(room => cell.i >= room.x && cell.i < room.x + room.w && cell.j >= room.y && cell.j < room.y + room.h);
   if (roomIndex < 0 || roomIndex === roomCheckpointIndex) return;
   roomCheckpointIndex = roomIndex;
-  Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex };
-  Inv.save(); message(`체크포인트 저장 · ${floor}층 ${roomIndex + 1}번 방`, 1.5);
+  Inv.lastRoom = { floor, seed: roomCheckpointSeed, roomIndex };
+  Inv.save(); message(`최근 방 저장 · ${floor}층 ${roomIndex + 1}번 방`, 1.5);
+  applyPendingUpdateAtCheckpoint();
 
 }
 function updateMp() { $('mpFill').style.height = (player.mp / player.maxMp * 100) + '%'; $('mpText').textContent = Math.floor(player.mp); updateSkillHud(); }
@@ -1237,8 +1249,8 @@ SettingsPanel.init(); HelpPanel.init(isTouch);
 Loot.init({ sfx, scene, camera, labels, loadModel: getModel, canStand: (x, z, r) => canStand(grid, x, z, r), floatText, spark, say: (t, c) => message(t, 1.8, c), Inv, getFloor: () => floor, stats: () => stats, playerPos: () => player.pos });
 Inv.renderGold();
 window.__ak.Inv = Inv; window.__ak.Loot = Loot;
-await loadAct(Inv.checkpoint?.floor || 1);
-buildFloor(Inv.checkpoint?.floor || 1);
+await loadAct(Inv.lastRoom?.floor || Inv.checkpoint?.floor || 1);
+buildFloor(Inv.lastRoom?.floor || Inv.checkpoint?.floor || 1);
 townWorld = createTownWorld(M); scene.add(townWorld.group); townWorld.group.visible = true;
 renderer.compile(scene, camera); townWorld.group.visible = false;   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
@@ -1246,9 +1258,9 @@ $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
 enterTown();
 refreshTownPanel();
 autoUpdater = startAutoUpdate({
-  safeToReload: () => sceneMode === 'town',
+  safeToReload: () => checkpointReloadSafe,
   beforeReload: () => { Inv.experience = heroXp; Inv.save(); Save.flush(); },
-  onAvailable: version => message(`업데이트 ${version} 준비됨 · 마을에서 적용돼요`, 6),
+  onAvailable: version => message(`업데이트 ${version} 준비됨 · 다음 체크포인트 저장 때 적용돼요`, 6),
   onApplying: () => message('새 버전을 적용하고 있어요…', 1.5),
 });
 function refreshTownPanel() {
@@ -1286,11 +1298,11 @@ function enterDungeon() {
   $('lockHint').textContent = '화면을 클릭하면 마우스로 시점이 돌아가요 · ESC로 풀기';
   scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32); renderer.toneMappingExposure = 1.15; trail.visible = true; trailPts.length = 0;
   cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
-  goFloor(Inv.checkpoint?.floor || floor || 1, () => { camTarget.copy(player.pos); updateHud(); updateGoldHud(); });
+  goFloor(Inv.lastRoom?.floor || Inv.checkpoint?.floor || floor || 1, () => { camTarget.copy(player.pos); updateHud(); updateGoldHud(); });
 }
 // 마을↔던전 이동은 화면 버튼이 아닌 월드 포털에서 F/줍기 버튼으로 처리한다.
 Inv.onChange = st => { applyEquip(st); refreshTownPanel(); };
-addEventListener('pagehide', () => { Inv.experience = heroXp; if (floor > 0) Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex || 0 }; Inv.save(); Save.flush(); });
+addEventListener('pagehide', () => { Inv.experience = heroXp; if (floor > 0) Inv.lastRoom = { floor, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex || 0 }; Inv.save(); Save.flush(); });
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);
