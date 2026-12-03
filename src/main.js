@@ -39,8 +39,9 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 const scene = new THREE.Scene();
-let sceneMode = 'dungeon', cullT = 0;
+let sceneMode = 'town', cullT = 0;
 let townWorld = null;
+let townReturnPortal = null, townReturnPos = null;
 scene.background = new THREE.Color(0x0b0a0c);
 scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
@@ -202,7 +203,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && SKILL_KEYS[e.code] && !Inv.open) queueSkill(SKILL_KEYS[e.code]);
   if (e.code === 'KeyE') input.skill = true;
   if (e.code === 'KeyI') { Inv.toggle(); }
-  if (e.code === 'KeyF' && !Inv.open) { if (nearGate()) enterDungeon(); else Loot.interact(); }
+  if (e.code === 'KeyF' && !Inv.open) { if (nearGate()) enterDungeon(); else if (nearTownReturn()) enterTown(); else Loot.interact(); }
   if (e.code === 'Escape') Screens.back();                      // 맨 위 창부터 하나씩 닫기
   if (e.code === 'KeyO') SettingsPanel.toggle();
   if (e.code === 'Enter' && Screens.top === 'enh' && !$('enhGo').disabled) $('enhGo').click();
@@ -283,7 +284,7 @@ bindBtn('bAttack', () => { touchBtn.attack = true; input.attackPressed = true; }
 bindBtn('bBlock', () => { touchBtn.block = true; }, () => { touchBtn.block = false; });
 bindBtn('bRoll', () => { input.roll = true; });
 bindBtn('bSkill', () => { input.skill = true; });
-bindBtn('bPick', () => { if (nearGate()) enterDungeon(); else Loot.interact(); });
+bindBtn('bPick', () => { if (nearGate()) enterDungeon(); else if (nearTownReturn()) enterTown(); else Loot.interact(); });
 bindBtn('bBag', () => { Inv.toggle(); });
 for (const button of document.querySelectorAll('[data-skill]')) {
   button.addEventListener('pointerdown', e => {
@@ -754,7 +755,8 @@ function movePlayer(dx, dz) {
     if (!townWorld.blocked(p.pos.x, p.pos.z + dz)) p.pos.z += dz;
   } else moveCircle(grid, p.pos, dx, dz, p.r);
 }
-function nearGate() { return sceneMode === 'town' && townWorld && Math.hypot(player.pos.x - townWorld.gate.x, player.pos.z - townWorld.gate.z) < 5; }
+function nearGate() { return sceneMode === 'town' && townWorld && Math.hypot(player.pos.x - townWorld.gate.x, player.pos.z - townWorld.gate.z) < 4.6; }
+function nearTownReturn() { return sceneMode === 'dungeon' && townReturnPos && Math.hypot(player.pos.x - townReturnPos.x, player.pos.z - townReturnPos.z) < 2.8; }
 function updatePlayer(dt) {
   const p = player; readInput();
   if (Screens.paused) { input.skillRequest = null; input.skill = false; input.roll = false; input.attackPressed = false; return; }
@@ -928,6 +930,12 @@ function buildFloor(n) {
   const doorwayCenters = findDoorwayCells(grid, rooms).map(({ i, j }) => toWorld(i, j));
   const nearDoorway = pos => doorwayCenters.some(p => Math.hypot(p.x - pos.x, p.z - pos.z) < 1.9);
   const startRoom = rooms[roomCheckpointIndex], start = toWorld(startRoom.cx, startRoom.cy); player.pos.set(start.x, 0, start.z); player.face = Math.PI;
+   if (townReturnPortal) { level.remove(townReturnPortal); townReturnPortal = null; }
+   townReturnPos = new THREE.Vector3(start.x + Math.min(3.2, Math.max(1.5, startRoom.w * CELL * 0.22)), 0, start.z);
+   townReturnPortal = new THREE.Group(); townReturnPortal.position.copy(townReturnPos); townReturnPortal.position.y = 0.08;
+   const returnRing = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.12, 10, 40), new THREE.MeshStandardMaterial({color:0x5ca6bd, emissive:0x1c718e, emissiveIntensity:1.8, metalness:.65, roughness:.3})); returnRing.rotation.x = -Math.PI / 2; townReturnPortal.add(returnRing);
+   const returnCore = new THREE.Mesh(new THREE.CircleGeometry(1.12, 40), new THREE.MeshBasicMaterial({color:0x173e52, transparent:true, opacity:.72, side:THREE.DoubleSide})); returnCore.rotation.x = -Math.PI / 2; returnCore.position.y = .015; townReturnPortal.add(returnCore);
+   const returnLight = new THREE.PointLight(0x45bde0, 8, 7); returnLight.position.y = 1.2; townReturnPortal.add(returnLight); level.add(townReturnPortal);
   Inv.checkpoint = { floor: n, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex }; Inv.save();
   // 소품과 화로
   const placed = [];
@@ -1194,7 +1202,7 @@ townWorld = createTownWorld(M); scene.add(townWorld.group); townWorld.group.visi
 renderer.compile(scene, camera); townWorld.group.visible = false;   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
-if (new URLSearchParams(location.search).get('scene') !== 'dungeon') enterTown();
+enterTown();
 refreshTownPanel();
 autoUpdater = startAutoUpdate({
   safeToReload: () => sceneMode === 'town',
@@ -1226,22 +1234,22 @@ function enterTown() {
   player.pos.copy(townWorld.spawn); player.face = 0; player.state = 'move'; player.combo = 0; player.queued = false;
   knight.play('idle'); cam.yaw = Math.PI; cam.pitch = 0.5; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
   scene.background = new THREE.Color(0x3a4258); scene.fog = new THREE.FogExp2(0x3a4258, 0.007); renderer.toneMappingExposure = 1.5;
-  document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('townLaunch').classList.add('hidden'); $('exitArrow').classList.add('hidden');
+  document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('exitArrow').classList.add('hidden');
   $('lockHint').textContent = isTouch ? '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 문 앞에서 줍기 버튼=입장' : 'WASD 이동 · Space 구르기 · 1·2·3 스킬 · 문 앞 F=던전 입장';
   $('townGear').hidden = isTouch; $('townHint').textContent = townHintText(); message('잿빛 거리 — 안전한 마을', 2.2); refreshTownPanel(); updateHud(); updateGoldHud();
 }
 function enterDungeon() {
   if (sceneMode === 'dungeon' || !townWorld) return;
   sceneMode = 'dungeon'; townWorld.group.visible = false; document.body.classList.remove('town');
-  $('townPanel').classList.add('hidden'); $('townLaunch').classList.remove('hidden');
+  $('townPanel').classList.add('hidden');
   $('lockHint').textContent = '화면을 클릭하면 마우스로 시점이 돌아가요 · ESC로 풀기';
   scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32); renderer.toneMappingExposure = 1.15; trail.visible = true; trailPts.length = 0;
   cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
   goFloor(Inv.checkpoint?.floor || floor || 1, () => { camTarget.copy(player.pos); updateHud(); updateGoldHud(); });
 }
-$('townLaunch')?.addEventListener('click', event => { event.preventDefault(); enterTown(); autoUpdater?.check().then(() => autoUpdater?.tryApply()); });
-$('townEnter')?.addEventListener('click', enterDungeon);
+// 마을↔던전 이동은 화면 버튼이 아닌 월드 포털에서 F/줍기 버튼으로 처리한다.
 Inv.onChange = st => { applyEquip(st); refreshTownPanel(); };
+addEventListener('pagehide', () => { Inv.experience = heroXp; if (floor > 0 && (!Inv.checkpoint || Inv.checkpoint.floor !== floor)) Inv.checkpoint = { floor, seed: roomCheckpointSeed, roomIndex: roomCheckpointIndex || 0 }; Inv.save(); Save.flush(); });
 if (isTouch) $('touch').classList.remove('hidden'); else $('lockHint').classList.remove('hidden');
 window.__ak.ready = true;
 requestAnimationFrame(frame);
