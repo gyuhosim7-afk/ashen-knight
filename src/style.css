@@ -168,3 +168,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 .hgoal { margin-top: 12px; padding-top: 8px; border-top: 1px solid #ffffff22; font-size: 16px; color: #d8c8a0; } .hgoal b { color: #f2c04a; } .hgoal p { margin: 5px 0; }
 #helpBtn { font-size: 18px; font-weight: bold; }
 @media (max-height: 460px) { #help .hrow { margin: 2px 0; font-size: 15px; } #help .hgoal { font-size: 14px; margin-top: 6px; } #help .hgoal p { margin: 2px 0; } #help .setbox { padding: 8px 14px; } #help .invhead { margin-bottom: 4px; } }
+
+/* 합친 화면 정리: 마을 버튼은 위 가운데(⚙ ? 가방을 가리지 않게), 마을에서는 패널이 정보를 대신하니 중복 HUD 숨김, 폰에서는 미니맵을 왼쪽으로 */
+body.town #goldHud, body.town #progressHud { display: none !important; }
+@media (pointer: coarse) { #minimapFrame { top: 150px; right: auto; left: max(14px, env(safe-area-inset-left)); width: 112px; } }
+#minimap { width: 100% !important; height: auto !important; display: block; }
