@@ -40,7 +40,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 const scene = new THREE.Scene();
-let sceneMode = 'town', cullT = 0;
+let sceneMode = 'dungeon', cullT = 0;
 let townWorld = null;
 let townReturnPortal = null, townReturnPos = null;
 scene.background = new THREE.Color(0x0b0a0c);
