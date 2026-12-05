@@ -1,5 +1,5 @@
 // 몹 종류와 수치. 숫자를 고치려면 이 파일만 보면 돼요.
-// hp/dmg는 1층 기준(층마다 hp +25%, 피해 +33%). speed는 m/s, cd는 공격 사이 쉬는 시간(초).
+// hp/dmg는 1층 기준(층마다 체력 +25%, 피해 +5%). speed는 m/s, cd는 공격 사이 쉬는 시간(초).
 // moves = 쓸 수 있는 공격 패턴(src/data/moves.js). ranged = 거리를 벌리고 싸우는 몹. heavy = 정예(출구 수호방 전용).
 // 뼈대 몹은 1.8m 기준으로 h에 맞춰 키우고, 뼈대 없는 몹(Veyr)은 1m 기준. fly = 공중에 떠 있는 높이(m).
 const U = 'rig_undead_', C = 'rig_cryptids_', K = 'rig_corrupted_', F = 'rig_fallen_', I = 'rig_inferno_';

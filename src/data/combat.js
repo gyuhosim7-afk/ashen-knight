@@ -1,8 +1,8 @@
 // 전투 계산. 게임과 밸런스 검사가 같은 함수를 써서 숫자가 어긋나지 않게 해요.
 export const DEF_K = 40;          // 방어력이 이만큼이면 받는 피해가 절반
 export const VARIANCE = 0.1;      // 피해 흔들림 ±10%
-export const HP_PER_FLOOR = 0.25; // 층마다 몹 체력 +25%
-export const DMG_PER_FLOOR = 0.33; // 층마다 몹 피해 +33% (플레이어 방어력이 빨리 늘어서)
+export const HP_PER_FLOOR = 0.25; // 층마다 몹 체력 +25%, 전투의 도전성은 보존한다
+export const DMG_PER_FLOOR = 0.05; // 층마다 몹 피해 +5%, 심층의 급작스러운 즉사를 줄인다
 
 export const defenseMult = def => DEF_K / (DEF_K + def);
 

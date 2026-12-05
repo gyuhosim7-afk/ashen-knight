@@ -18,6 +18,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a0c; col
 .dmg.info { color: #9fd3ff; font-size: 18px; }
 .ebar { position: absolute; width: 46px; height: 5px; background: #200; border: 1px solid #000; transform: translate(-50%, -50%); }
 .ebar > div { height: 100%; background: #c0392b; }
+.ebar.boss-bar { width: 156px; height: auto; padding: 0; border: 0; background: transparent; text-align: center; }
+.ebar.boss-bar b { display: block; margin-bottom: 3px; color: #ffe2b5; font: bold 11px/1.1 "Noto Serif KR", serif; text-shadow: 0 1px 3px #000, 0 0 5px #000; white-space: nowrap; }
+.ebar.boss-bar > div { height: 7px; padding: 1px; border: 1px solid #d7a75d; background: #1b0b0b; box-shadow: 0 1px 4px #000; }
+.ebar.boss-bar .bossFill { height: 100%; background: linear-gradient(90deg,#9e1d20,#ff6948); transition: width .15s linear; }
+#bossWarning { position: fixed; z-index: 24; top: max(76px, 11vh); left: 50%; transform: translateX(-50%); width: min(540px, calc(100vw - 28px)); padding: 10px 14px; border: 1px solid #c99055; background: linear-gradient(110deg,#150c0de8,#302017ed); box-shadow: 0 5px 22px #000b; text-align: center; pointer-events: none; }
+#bossWarning b { display: block; color: #ffe0a0; font-size: 17px; letter-spacing: .06em; text-shadow: 0 1px 4px #000; }
+#bossWarning span { display: block; margin-top: 4px; color: #fff0d5; font-size: 13px; line-height: 1.45; text-shadow: 0 1px 3px #000; }
 
 #touch { position: fixed; inset: 0; pointer-events: none; }
 #stick { position: absolute; width: 130px; height: 130px; border-radius: 50%; border: 2px solid #ffffff30;

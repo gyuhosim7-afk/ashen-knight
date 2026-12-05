@@ -5,8 +5,9 @@ import { createDungeonSurfaceMaterial } from './dungeon.js';
 export function createTownWorld(models) {
  const townGroup = new THREE.Group();
  // 마을 전용 조명: 던전보다 밝게(저녁 하늘빛 + 따뜻한 햇살)
- townGroup.add(new THREE.HemisphereLight(0xb6c0e0,0x3a302a,1.5));
- { const sun=new THREE.DirectionalLight(0xffd9a0,1.9); sun.position.set(-22,34,-14); townGroup.add(sun); }
+ const ambient = new THREE.HemisphereLight(0xb6c0e0,0x3a302a,0.92); townGroup.add(ambient);
+ const sun=new THREE.DirectionalLight(0xffd9a0,1.15); sun.position.set(-22,34,-14); sun.castShadow=true;
+ sun.shadow.mapSize.set(1024,1024); sun.shadow.camera.left=-48; sun.shadow.camera.right=48; sun.shadow.camera.top=48; sun.shadow.camera.bottom=-48; sun.shadow.camera.near=.5; sun.shadow.camera.far=120; sun.shadow.bias=-.00018; sun.shadow.normalBias=.025; townGroup.add(sun);
 const mat=(color,rough=.85,metal=0)=>new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});
 function pieceMaterial(filename,name){const root=models[filename];if(!root)return null;root.updateMatrixWorld(true);let piece=null;root.traverse(o=>{if(!piece&&o.name===name)piece=o;});let mesh=null;piece?.traverse(o=>{if(!mesh&&o.isMesh)mesh=o;});return mesh?.material||null;}
 const wallSource=pieceMaterial('dk_walls.glb','wall');
@@ -103,7 +104,7 @@ stall(-10,-17,0x7d3027);stall(10,17,0x4c5960);stall(10,-17,0x76613d);
 function tree(x,z){const g=new THREE.Group();g.position.set(x,0,z);townGroup.add(g);cyl(g,timber,0,2,0,.38,.55,4,7);for(let i=0;i<3;i++){const c=new THREE.Mesh(new THREE.IcosahedronGeometry(2.3-i*.25,1),mat(i===1?0x394a3d:0x2b3d35));c.position.set((i-1)*.8,4.1+i*.9,0);c.scale.set(1,1.15,1);c.castShadow=true;g.add(c);}return g;}
 for(const [x,z] of [[-34,-30],[34,-30],[-35,28],[35,29],[-13,35],[14,35]])tree(x,z);
 // lamps, warm light pools
-function lamp(x,z){const g=new THREE.Group();g.position.set(x,0,z);townGroup.add(g);cyl(g,iron,0,2.1,0,.12,.18,4.2,8);box(g,iron,0,4.2,0,.8,.15,.8);cyl(g,gold,0,4.65,0,.45,.35,.75,8);sphere(g,glass,0,4.7,0,.28);const l=new THREE.PointLight(0xffa45b,85,14,2);l.position.set(x,4.8,z);townGroup.add(l);}
+ function lamp(x,z){const g=new THREE.Group();g.position.set(x,0,z);townGroup.add(g);cyl(g,iron,0,2.1,0,.12,.18,4.2,8);box(g,iron,0,4.2,0,.8,.15,.8);cyl(g,gold,0,4.65,0,.45,.35,.75,8);sphere(g,glass,0,4.7,0,.28);const l=new THREE.PointLight(0xffa45b,48,12,2);l.position.set(x,4.8,z);townGroup.add(l);}
 for(const [x,z] of [[-7,-28],[7,-28],[-7,28],[7,28],[-30,0],[30,0],[-18,0],[18,0]])lamp(x,z);
 // existing game props reused from assets/models
 const propFiles=['env_brazier.glb','env_stone-column.glb','env_wine_barrel_01.glb','env_wooden_crate_01.glb','env_wooden_crate_02.glb','env_wooden_bucket_01.glb','env_tree_stump_01.glb'];
@@ -126,5 +127,5 @@ function loadProps(){for(const f of propFiles){const model=models[f];if(!model)c
   if(Math.hypot(x,z)<2.65)return true;
   return trees.some(([tx,tz])=>Math.hypot(x-tx,z-tz)<1.5);
  }
- return {group:townGroup,blocked,spawn:new THREE.Vector3(0,0,-27),gate:new THREE.Vector3(0,0,0)};
+ return {group:townGroup,blocked,spawn:new THREE.Vector3(0,0,-27),gate:new THREE.Vector3(0,0,0),sun,ambient};
 }

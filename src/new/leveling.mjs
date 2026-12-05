@@ -3,6 +3,12 @@
 export const LEVEL_CAP = 100;
 export const KILLS_PER_MINUTE = 8;
 
+/** 층당 약 1.5레벨씩 오르는 HUD 권장 레벨. 67층부터 레벨 상한에 고정한다. */
+export function recommendedLevelForFloor(floor) {
+  if (!Number.isInteger(floor) || floor < 1) throw new RangeError('floor must be a positive integer');
+  return Math.min(LEVEL_CAP, Math.max(1, Math.ceil(floor * 1.5)));
+}
+
 const XP_BASE = 10;
 const XP_PER_ENEMY_LEVEL = 4;
 const BONUS_PER_LEVEL = Object.freeze({ maxHp: 8, attack: 1, defense: 1, maxMana: 4 });

@@ -130,6 +130,7 @@ function chunked(list, p, parent, kind, cutaway) {
     const im = new THREE.InstancedMesh(p.geo, mat, arr.length);
     arr.forEach((it, i) => im.setMatrixAt(i, it.m));
     im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.computeBoundingBox();
+    im.castShadow = kind !== 'floor'; im.receiveShadow = true;
     parent.add(im);
   }
 }

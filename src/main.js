@@ -15,11 +15,15 @@ import { SettingsPanel } from './ui/settingsPanel.js';
 import { HelpPanel } from './ui/helpPanel.js';
 import { baseOf } from './data/items.js';
 import { hitDamage, damageTaken, enemyHp, enemyDmg } from './data/combat.js';
+import { ENEMY_TYPES, actFiles, actOf } from './data/enemies.js';
+import { MOVES, TELEGRAPHED, isRanged, maxReach, pickMove } from './data/moves.js';
+import { BOSS_KITS, pickBossMove } from './data/bosses.js';
 import { makeBeats, poolFor, eliteFor, enemyCount, chestChance } from './world/beats.js';
 import { losClear, N } from './world/grid.js';
 import { findPath, makeTokens, makePerception, makeStuck } from './ai/pathfind.js';
 import { generate, buildMeshes, toWorld, moveCircle, cullChunks, canStand, CELL, colliders, cut } from './dungeon.js';
-import { LEVEL_CAP, levelUpBonuses, resolveExperience, totalXpForLevel, xpForMonsterKill } from './new/leveling.mjs';
+import { LEVEL_CAP, levelUpBonuses, recommendedLevelForFloor, resolveExperience, totalXpForLevel, xpForMonsterKill } from './new/leveling.mjs';
+import { bossAttackHits, bossPhaseForHealth, capBossHitDamage } from './new/boss-combat.mjs';
 import { calculateSkillDamage, canUseSkill, SKILLS } from './new/skills.mjs';
 import { cellToCanvas, isGridFloor, worldToGridCell } from './new/minimap.mjs';
 import { collidersOutsideExit, findDoorwayCells } from './new/exit-clearance.mjs';
@@ -38,7 +42,9 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));   // 아래 frame에서 자동 조절
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = !isTouch;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 let sceneMode = 'dungeon', cullT = 0;
 let townWorld = null;
@@ -46,11 +52,24 @@ let townReturnPortal = null, townReturnPos = null;
 scene.background = new THREE.Color(0x0b0a0c);
 scene.fog = new THREE.Fog(0x0b0a0c, 12, 32);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
-scene.add(new THREE.HemisphereLight(0x8890b8, 0x1a1414, 1.1));
-const moon = new THREE.DirectionalLight(0x9aa6c8, 0.7); moon.position.set(-4, 10, 3); scene.add(moon);
-const torch = new THREE.PointLight(0xffe2c4, 26, 16, 1.3); scene.add(torch);
+const sceneHemisphere = new THREE.HemisphereLight(0x8890b8, 0x1a1414, 0.8); scene.add(sceneHemisphere);
+const moon = new THREE.DirectionalLight(0x9aa6c8, 0.58); moon.position.set(-4, 10, 3); moon.castShadow = !isTouch;
+moon.shadow.mapSize.set(isTouch ? 256 : 1024, isTouch ? 256 : 1024); moon.shadow.camera.left = -22; moon.shadow.camera.right = 22; moon.shadow.camera.top = 22; moon.shadow.camera.bottom = -22; moon.shadow.bias = -0.00018; moon.shadow.normalBias = 0.025; scene.add(moon);
+const torch = new THREE.PointLight(0xffe2c4, 22, 15, 1.3); scene.add(torch);
 const lightPool = [];
 for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffa868, 0, 12, 1.4); scene.add(l); lightPool.push(l); }
+function applySceneLighting(mode) {
+  const inTown = mode === 'town';
+  renderer.shadowMap.enabled = !isTouch;
+  renderer.toneMappingExposure = inTown ? 1.28 : 0.95;
+  sceneHemisphere.intensity = inTown ? 0.38 : 0.82;
+  moon.intensity = inTown ? 0.12 : 0.58; moon.castShadow = !inTown && !isTouch;
+  if (townWorld?.sun) townWorld.sun.castShadow = inTown && !isTouch;
+  if (townWorld?.ambient) townWorld.ambient.intensity = inTown ? 0.92 : 0;
+  torch.intensity = inTown ? 0 : 22;
+  if (inTown) { scene.background = new THREE.Color(0x3a4258); scene.fog = new THREE.FogExp2(0x3a4258, 0.007); }
+  else { scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32); }
+}
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -78,8 +97,6 @@ function glowSprite(tex, size, color = 0xffffff) {
 }
 
 // ---------- 모델 불러오기 ----------
-import { ENEMY_TYPES, actFiles, actOf } from './data/enemies.js';
-import { MOVES, pickMove, maxReach, TELEGRAPHED, isRanged } from './data/moves.js';
 const PROPS = [
   ['prop_ones-before_mountain-of-bones.glb', 1.6], ['prop_ones-before_shattered-knight.glb', 1.0],
   ['prop_ones-before_dismantled-expedition.glb', 1.0], ['prop_ones-before_coalbound-remains.glb', 1.0],
@@ -149,6 +166,33 @@ function showTele(c, radius, color) {
   g.ring.material.color.setHex(color); g.fill.material.color.setHex(color); scene.add(g); return g;
 }
 function hideTele(g) { scene.remove(g); telePool.put(g); }
+function showBossTele(move, origin, target, aimYaw) {
+  const color = move.color || 0xff4939;
+  if (move.shape === 'circle' || move.shape === 'projectile') return showTele(target, move.radius + 0.35, color);
+  const group = new THREE.Group(); group.userData.bossTele = true; group.renderOrder = 3;
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  let geometry;
+  if (move.shape === 'ring') {
+    geometry = new THREE.RingGeometry(Math.max(0, move.radius * 0.68 - 0.35), move.radius + 0.35, 56).rotateX(-Math.PI / 2);
+    group.position.set(origin.x, 0.075, origin.z);
+  } else if (move.shape === 'line') {
+    const dx = target.x - origin.x, dz = target.z - origin.z, dist = Math.hypot(dx, dz), pad = move.radius + 0.35, length = Math.max(0.5, Math.min(22, dist + pad * 2));
+    geometry = new THREE.PlaneGeometry(length, pad * 2).rotateX(-Math.PI / 2);
+    group.position.set(origin.x + dx / (dist || 1) * dist * 0.5, 0.075, origin.z + dz / (dist || 1) * dist * 0.5);
+    group.rotation.y = aimYaw - Math.PI / 2;
+  } else {
+    const half = move.halfAngle || 0.68, range = move.radius + 0.35, segments = 28, vertices = [0, 0.025, 0], indices = [];
+    for (let i = 0; i <= segments; i++) { const a = -half + (2 * half * i / segments); vertices.push(Math.sin(a) * range, 0.025, Math.cos(a) * range); if (i > 0) { const n = i; indices.push(0, n, n + 1); } }
+    geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3)); geometry.setIndex(indices); geometry.computeVertexNormals();
+    group.position.set(origin.x, 0.075, origin.z); group.rotation.y = aimYaw;
+  }
+  const fill = new THREE.Mesh(geometry, mat); fill.scale.setScalar(0.05); group.fill = fill; group.add(fill); scene.add(group); return group;
+}
+function showBossWarning(title, text, duration = 1.8) {
+  const el = $('bossWarning'); if (!el) return;
+  clearTimeout(showBossWarning.timer); el.children[0].textContent = title; el.children[1].textContent = text; el.classList.remove('hidden');
+  showBossWarning.timer = setTimeout(() => el.classList.add('hidden'), Math.max(1200, duration * 1000));
+}
 // 피 튀김: 작은 검붉은 조각들
 const bloodGeo = new THREE.SphereGeometry(0.05, 5, 4), bloodMat = new THREE.MeshBasicMaterial({ color: 0x5a0606 });
 const bloodPool = makePool(() => new THREE.Mesh(bloodGeo, bloodMat));
@@ -430,7 +474,8 @@ let enemyId = 0;
 class Enemy {
   constructor(typeKey, pos, level) {
     const T = ENEMY_TYPES[typeKey]; this.T = T; this.key = typeKey;
-    this.level = level; this.hp = this.maxHp = enemyHp(T, level);
+    this.level = level; this.bossKit = BOSS_KITS[typeKey] || null; this.isBoss = !!this.bossKit;
+    this.hp = this.maxHp = Math.round(enemyHp(T, level) * (this.isBoss ? 1.6 : 1));
     this.dmg = enemyDmg(T, level);
     this.root = new THREE.Group(); this.root.position.copy(pos); this.root.rotation.y = Math.random() * 6.28;
     this.body = new THREE.Group(); this.root.add(this.body);
@@ -449,10 +494,16 @@ class Enemy {
     this.body.add(m); this.root.add(blob(T.h * 0.75));
     scene.add(this.root);
     this.state = 'idle'; this.t = 0; this.cd = 0.5 + Math.random(); this.flashT = 0;
+    this.bossPhase = 1; this.bossAnnounced = false; this.phaseSpeed = this.bossKit ? this.bossKit.phases[0].speedMultiplier : 1; this.moveData = null; this.aimYaw = 0;
     this.id = ++enemyId; this.perc = makePerception(); this.stuck = makeStuck(); this.path = null; this.pathT = 0; this.senseT = Math.random() * 0.15; this.seen = false; this.strafe = Math.random() < 0.5 ? 1 : -1;
     this.vel = new THREE.Vector3(); this.phase = Math.random() * 6; this.stun = 0;
-    this.mcd = {}; this.mv = null; this.reach = maxReach(T.moves); this.tele = null; this.center = new THREE.Vector3(); this.from = new THREE.Vector3(); this.hit2 = -1;
-    this.bar = document.createElement('div'); this.bar.className = 'ebar hidden'; this.bar.innerHTML = '<div></div>'; labels.appendChild(this.bar);
+    this.mcd = {}; this.mv = null;
+    const bossReach = this.bossKit ? Math.min(6, Math.max(...Object.values(this.bossKit.abilities).map(move => move.range))) : 0;
+    this.reach = Math.max(maxReach(T.moves), bossReach); this.tele = null; this.center = new THREE.Vector3(); this.from = new THREE.Vector3(); this.hit2 = -1;
+    this.bar = document.createElement('div'); this.bar.className = 'ebar hidden' + (this.isBoss ? ' boss-bar' : '');
+    this.bar.innerHTML = this.isBoss ? '<b></b><div><i class="bossFill"></i></div>' : '<div></div>';
+    if (this.isBoss) this.bar.firstElementChild.textContent = `${this.bossKit.name} · 1페이즈`;
+    labels.appendChild(this.bar);
   }
   get pos() { return this.root.position; }
   play(name, { fade = 0.15, ts = 1, once = false } = {}) {
@@ -466,6 +517,16 @@ class Enemy {
   hurt(dmg, from, heavy) {
     if (this.state === 'dead') return;
     this.hp -= dmg; this.perc.state = 'chase'; this.perc.t = 0; this.perc.lost = 0; this.perc.last = { x: player.pos.x, z: player.pos.z }; this.flashT = 0.15;
+    if (this.bossKit && this.hp > 0) {
+      const reached = bossPhaseForHealth(this.hp, this.maxHp), next = Math.min(reached, this.bossPhase + 1);
+      if (next > this.bossPhase) {
+        this.bossPhase = next;
+        const phase = this.bossKit.phases[next - 1]; this.phaseSpeed = phase.speedMultiplier;
+        this.bar.firstElementChild.textContent = `${this.bossKit.name} · ${next}페이즈`;
+        this.cd = Math.min(this.cd, 0.25);
+        showBossWarning(`${this.bossKit.name} · ${next}페이즈`, phase.announce, 3.2);
+      }
+    }
     const dir = this.pos.clone().sub(from).setY(0).normalize();
     this.vel.addScaledVector(dir, heavy ? 9 : 4);
     if (heavy || this.state === 'windup' && Math.random() < 0.3) { this.state = 'stagger'; this.t = 0; this.play('impact_2', { fade: 0.06, ts: 1.8, once: true }); }
@@ -482,18 +543,30 @@ class Enemy {
   setFlash(r, g, b) { for (const m of this.mats) m.emissive.setRGB(r, g, b); }
   // 공격 시작: 패턴을 정하고, 범위 공격이면 바닥에 경고 원을 그린다(그 원 밖으로 구르면 피함)
   startMove(key, dist) {
-    const m = MOVES[key], T = this.T, p = this.pos; this.mv = key; this.state = 'windup'; this.t = 0; this.hit2 = -1;
+    const m = typeof key === 'string' ? MOVES[key] : key, moveKey = typeof key === 'string' ? key : key.id;
+    const T = this.T, p = this.pos; this.mv = moveKey; this.moveData = m; this.state = 'windup'; this.t = 0; this.hit2 = -1;
     this.from.copy(p);
     const clip = m.clip && this.actions?.[m.clip] ? m.clip : 'slash';
     const at = m.clip && this.actions?.[m.clip] ? m.at : (T.hitT || 0.58);
     this.play(clip, { fade: 0.1, ts: at / m.wind, once: true });
-    if (m.kind === 'spin') this.center.copy(p);
+    if (m.kind === 'boss') {
+      this.aimYaw = Math.atan2(player.pos.x - p.x, player.pos.z - p.z);
+      this.root.rotation.y = this.aimYaw;
+      if (m.shape === 'ring' || m.shape === 'cone') this.center.copy(p); else this.center.copy(player.pos);
+      this.tele = showBossTele(m, this.from, this.center, this.aimYaw);
+      showBossWarning(`${this.bossKit.name} · ${m.name}`, m.dodge, m.wind + 0.3);
+    } else if (m.kind === 'spin') this.center.copy(p);
     else if (m.kind === 'heavy') { const d = Math.min(dist, m.range * 0.8); this.center.copy(player.pos).sub(p).setY(0).normalize().multiplyScalar(d).add(p); }
     else this.center.copy(player.pos);
     this.center.y = 0;
-    if (TELEGRAPHED.has(m.kind)) this.tele = showTele(this.center, m.radius, m.kind === 'nova' ? 0xb070ff : 0xff3020);
+    if (m.kind !== 'boss' && TELEGRAPHED.has(m.kind)) this.tele = showTele(this.center, m.radius, m.kind === 'nova' ? 0xb070ff : 0xff3020);
   }
-  clearTele() { if (this.tele) { hideTele(this.tele); this.tele = null; } }
+  clearTele() {
+    if (!this.tele) return;
+    if (this.tele.userData?.bossTele) { scene.remove(this.tele); this.tele.traverse(o => { o.geometry?.dispose(); if (Array.isArray(o.material)) o.material.forEach(m => m.dispose()); else o.material?.dispose(); }); }
+    else hideTele(this.tele);
+    this.tele = null;
+  }
   meleeHit(m, dist, to) {
     if (player.hp <= 0) return;
     const f = new THREE.Vector3(Math.sin(this.root.rotation.y), 0, Math.cos(this.root.rotation.y));
@@ -501,6 +574,12 @@ class Enemy {
   }
   strike(m, dist, to) {
     this.clearTele(); this.mcd[this.mv] = m.cd || 0;
+    if (m.kind === 'boss') {
+      spark(this.center.clone().setY(0.4), m.color, m.shape === 'line' ? 1.8 : 2.2); juice.addTrauma(0.13); sfx.enemyDie?.();
+      if (m.shape === 'projectile') shootFire(this, 1, m.dmgK);
+      else if (player.hp > 0 && bossAttackHits(m, { origin: this.from, target: this.center, aim: this.aimYaw, player: player.pos })) hitPlayer(Math.round(this.dmg * m.dmgK), this, m.shape === 'circle' ? this.center.clone() : null);
+      return;
+    }
     if (m.kind === 'bolt') { shootFire(this, m.big ? 1.5 : 1, m.dmgK); return; }
     if (TELEGRAPHED.has(m.kind)) {
       const c = this.center; spark(c.clone().setY(0.4), m.kind === 'nova' ? 0xc080ff : 0xff7040, m.kind === 'heavy' ? 2.2 : 2.8);
@@ -535,6 +614,10 @@ class Enemy {
     if (this.senseT <= 0) { this.senseT = 0.15; this.seen = player.hp > 0 && dist < 16 && losClear(grid, p.x, p.z, player.pos.x, player.pos.z); }
     this.perc.step(dt, this.seen, dist, player.pos);
     const chasing = this.perc.state === 'chase' && player.hp > 0;
+    if (this.bossKit && this.seen && !this.bossAnnounced) {
+      this.bossAnnounced = true; this.bar.classList.remove('hidden');
+      showBossWarning(`${this.bossKit.name} · 1페이즈`, this.bossKit.phases[0].announce, 3.2);
+    }
     if (this.state !== 'windup' && this.state !== 'strike') Tokens.give(this.id);
     this.cd -= dt; for (const k in this.mcd) this.mcd[k] -= dt;
     if (this.tele && this.state !== 'windup') this.clearTele();
@@ -553,8 +636,8 @@ class Enemy {
     if (this.state === 'stagger') { lean = -0.3 * (1 - this.t / 0.4); if (this.t > 0.4) this.state = 'idle'; }
     else if (this.state === 'stun') { lean = -0.25; this.root.rotation.z = Math.sin(this.t * 14) * 0.08; if (this.t > 1.3) { this.state = 'idle'; this.root.rotation.z = 0; } }
     else if (this.state === 'windup') {
-      const m = MOVES[this.mv], k = Math.min(1, this.t / m.wind);
-      if (m.kind !== 'leap') turn(m.kind === 'bolt' ? 8 : m.kind === 'spin' || m.kind === 'nova' ? 0 : 3);
+      const m = this.moveData || MOVES[this.mv], k = Math.min(1, this.t / m.wind);
+      if (m.kind !== 'leap' && m.kind !== 'boss') turn(m.kind === 'bolt' ? 8 : m.kind === 'spin' || m.kind === 'nova' ? 0 : 3);
       lean = -0.35 * k; glow = 0.5 + 0.5 * Math.sin(this.t * 30);
       if (m.kind === 'leap') {     // 웅크렸다가 경고 원 쪽으로 뛰어든다(동작 뒤쪽 55%에서 이동)
         const q = Math.max(0, (k - 0.45) / 0.55), e = q * q * (3 - 2 * q);
@@ -566,9 +649,9 @@ class Enemy {
       if (this.tele) { this.tele.fill.scale.setScalar(Math.max(0.05, k)); if (m.kind === 'spin') this.tele.position.set(p.x, 0.06, p.z); }
       if (this.t >= m.wind) { this.state = 'strike'; this.t = 0; this.hop = 0; this.strike(m, dist, to); }
     } else if (this.state === 'strike') {
-      const m = MOVES[this.mv], k = this.t / m.recover; lean = 0.45 * Math.max(0, 1 - k * 2); lunge = Math.sin(Math.min(1, k * 2) * Math.PI) * 0.4;
+      const m = this.moveData || MOVES[this.mv], k = this.t / m.recover; lean = 0.45 * Math.max(0, 1 - k * 2); lunge = Math.sin(Math.min(1, k * 2) * Math.PI) * 0.4;
       if (this.hit2 >= 0 && this.t >= this.hit2) { this.hit2 = -1; this.meleeHit(m, player.pos.clone().sub(p).setY(0).length(), player.pos.clone().sub(p).setY(0).normalize()); }
-      if (this.t > m.recover && this.hit2 < 0) { this.state = 'idle'; this.cd = T.cd * (0.8 + Math.random() * 0.4); }
+      if (this.t > m.recover && this.hit2 < 0) { this.state = 'idle'; this.moveData = null; const speed = this.bossKit ? this.bossKit.phases[this.bossPhase - 1].cooldownMultiplier : 1; this.cd = T.cd * (0.8 + Math.random() * 0.4) * speed; }
     } else if (chasing) {
       turn(6);
       let want = 0;
@@ -582,12 +665,17 @@ class Enemy {
       if (want || side) {
         moving = true;
         const sx = side ? -to.z * side : steer.x * want, sz = side ? to.x * side : steer.z * want, k = side ? 0.6 : 1;
-        moveCircle(grid, p, sx * T.speed * k * dt, sz * T.speed * k * dt, T.r);
+        moveCircle(grid, p, sx * T.speed * this.phaseSpeed * k * dt, sz * T.speed * this.phaseSpeed * k * dt, T.r);
       }
       if (this.stuck.step(dt, p.x, p.z, moving)) { this.path = null; this.pathT = 0; this.strafe *= -1; this.vel.x += -to.z * this.strafe * 2.5; this.vel.z += to.x * this.strafe * 2.5; }
       if (this.cd <= 0 && this.seen) {
-        const key = pickMove(T.moves, dist, this.mcd);
-        if (key && (isRanged(MOVES[key]) || Tokens.take(this.id))) this.startMove(key, dist);
+        if (this.bossKit) {
+          const move = pickBossMove(this.key, this.bossPhase, dist, this.mcd);
+          if (move && (move.shape === 'projectile' || Tokens.take(this.id))) this.startMove(move, dist);
+        } else {
+          const key = pickMove(T.moves, dist, this.mcd);
+          if (key && (isRanged(MOVES[key]) || Tokens.take(this.id))) this.startMove(key, dist);
+        }
       }
     }
     // 서로 밀어내기
@@ -616,7 +704,9 @@ class Enemy {
     // 체력바
     if (!this.bar.classList.contains('hidden')) {
       const s = worldToScreen(p.clone().setY(T.h + 0.35));
-      this.bar.style.left = s.x + 'px'; this.bar.style.top = s.y + 'px'; this.bar.firstChild.style.width = Math.max(0, this.hp / this.maxHp * 100) + '%';
+      this.bar.style.left = s.x + 'px'; this.bar.style.top = s.y + 'px';
+      const fill = this.isBoss ? this.bar.querySelector('.bossFill') : this.bar.firstChild;
+      if (fill) fill.style.width = Math.max(0, this.hp / this.maxHp * 100) + '%';
     }
     return true;
   }
@@ -648,7 +738,7 @@ function updatePickups(dt) {
     pk.t += dt; pk.s.position.y = 0.6 + Math.sin(pk.t * 3) * 0.12;
     if (pk.s.position.clone().setY(0).distanceTo(player.pos) < 1.0 && player.hp < player.maxHp) {
       const heal = Math.min(25, player.maxHp - player.hp); player.hp += heal; updateHud();
-      floatText(player.pos, '+' + heal, 'info'); scene.remove(pk.s); return false;
+      floatText(player.pos, '+' + heal, 'info'); scene.remove(pk.s); pk.s.material.dispose(); return false;
     }
     return true;
   });
@@ -678,6 +768,7 @@ function hitPlayer(dmg, src, at) {
     if (player.state === 'move') { player.state = 'hurt'; player.t = 0; knight.play('impact_2', { fade: 0.06, ts: 1.7, once: true }); }
   }
   dmg = damageTaken(dmg, stats.def);
+  if (src?.exitGuard) dmg = capBossHitDamage(dmg, player.maxHp);
   player.hp = Math.max(0, player.hp - dmg);
   floatText(player.pos, '-' + dmg, 'hurt'); updateHud();
   if (player.hp <= 0) playerDie();
@@ -943,14 +1034,14 @@ function goFloor(n, after) {
   const done = () => { floorBusy = false; buildFloor(n); after?.(); if ((n - 1) % 5 >= 3) loadAct(n + 2).catch(() => {}); };
   if (actReady(n)) { done(); return; }
   $('loading').classList.remove('hidden'); $('loadText').textContent = `${actOf(n).name} 불러오는 중…`;
-  loadAct(n).then(() => { $('loading').classList.add('hidden'); done(); }, err => { floorBusy = false; $('loadText').textContent = '몹 모델을 불러오지 못했어요. 새로고침해 주세요.'; console.error(err); });
+  loadAct(n).then(() => { $('loading').classList.add('hidden'); done(); }, err => { floorBusy = false; $('loading').classList.add('hidden'); if (sceneMode === 'dungeon' && !level?.parent && townWorld) enterTown(); message('몹 모델을 불러오지 못했어요. 현재 층에서 다시 시도해 주세요.', 4); console.error(err); });
 }
 // ---------- 층 만들기 ----------
 function clearFloor() {
   if (level) { scene.remove(level); }
   for (const e of enemies) { scene.remove(e.root); e.bar.remove(); e.clearTele(); }
-  for (const pr of projectiles) scene.remove(pr.s);
-  for (const pk of pickups) scene.remove(pk.s);
+  for (const pr of projectiles) { scene.remove(pr.s); pr.s.material?.dispose(); }
+  for (const pk of pickups) { scene.remove(pk.s); pk.s.material?.dispose(); }
   enemies = []; projectiles = []; pickups = []; braziers = []; nearB = []; colliders.length = 0; Loot.clear();
 }
 function placeProp(file, pos, rot, target, scale = 1, fixed = false) {
@@ -1182,7 +1273,7 @@ function updateExitArrow() {
 function updateHud() {
   $('hpFill').style.height = (player.hp / player.maxHp * 100) + '%';
   $('hpText').textContent = Math.ceil(player.hp);
-  $('floorText').textContent = `${floor}층`; $('killText').textContent = kills;
+  $('floorText').textContent = `${floor}층`; $('recommendedText').textContent = recommendedLevelForFloor(floor); $('killText').textContent = kills;
   updateProgressHud(); updateSkillHud();
 }
 
@@ -1252,6 +1343,7 @@ window.__ak.Inv = Inv; window.__ak.Loot = Loot;
 await loadAct(Inv.lastRoom?.floor || Inv.checkpoint?.floor || 1);
 buildFloor(Inv.lastRoom?.floor || Inv.checkpoint?.floor || 1);
 townWorld = createTownWorld(M); scene.add(townWorld.group); townWorld.group.visible = true;
+applySceneLighting('town');
 renderer.compile(scene, camera); townWorld.group.visible = false;   // 첫 사용 때 끊기지 않게 셰이더를 미리 만든다
 camTarget.copy(player.pos); cam.yaw = 0;
 $('loading').classList.add('hidden'); $('hud').classList.remove('hidden');
@@ -1279,14 +1371,11 @@ function townHintText() { return isTouch ? '조이스틱 이동 · 오른쪽 드
 function enterTown() {
   if (sceneMode === 'town' || !townWorld) return;
   Inv.experience = heroXp; Inv.save(); Save.flush(); sceneMode = 'town';
-  if (level) level.visible = false;
-  enemies.forEach(e => { e.root.visible = false; e.bar.classList.add('hidden'); }); enemies = [];
-  projectiles.forEach(p => { p.s.visible = false; }); pickups.forEach(p => { p.s.visible = false; });
-  Loot.clear(); trail.visible = false; trailPts.length = 0;
+  clearFloor(); trail.visible = false; trailPts.length = 0;
   townWorld.group.visible = true;
   player.pos.copy(townWorld.spawn); player.face = 0; player.state = 'move'; player.combo = 0; player.queued = false;
   knight.play('idle'); cam.yaw = Math.PI; cam.pitch = 0.5; cam.dist = 8.2; cam.shoulder = 0; cam.height = 1.7; camTarget.copy(player.pos);
-  scene.background = new THREE.Color(0x3a4258); scene.fog = new THREE.FogExp2(0x3a4258, 0.007); renderer.toneMappingExposure = 1.5;
+  applySceneLighting('town');
   document.body.classList.add('town'); $('townPanel').classList.remove('hidden'); $('exitArrow').classList.add('hidden');
   $('lockHint').textContent = isTouch ? '왼쪽 조이스틱 이동 · 오른쪽 드래그 시점 · 중앙 바닥 포털에서 줍기 버튼=입장' : 'WASD 이동 · Space 구르기 · 1·2·3 스킬 · 중앙 바닥 포털에서 F=던전 입장';
   $('townGear').hidden = isTouch; $('townHint').textContent = townHintText(); message('잿빛 거리 — 안전한 마을', 2.2); refreshTownPanel(); updateHud(); updateGoldHud();
@@ -1296,7 +1385,7 @@ function enterDungeon() {
   sceneMode = 'dungeon'; townWorld.group.visible = false; document.body.classList.remove('town');
   $('townPanel').classList.add('hidden');
   $('lockHint').textContent = '화면을 클릭하면 마우스로 시점이 돌아가요 · ESC로 풀기';
-  scene.background = new THREE.Color(0x0b0a0c); scene.fog = new THREE.Fog(0x0b0a0c, 12, 32); renderer.toneMappingExposure = 1.15; trail.visible = true; trailPts.length = 0;
+  applySceneLighting('dungeon'); trail.visible = true; trailPts.length = 0;
   cam.yaw = 0; cam.pitch = 0.4; cam.dist = 6.4; cam.shoulder = 0.7; cam.height = 1.55;
   goFloor(Inv.lastRoom?.floor || Inv.checkpoint?.floor || floor || 1, () => { camTarget.copy(player.pos); updateHud(); updateGoldHud(); });
 }

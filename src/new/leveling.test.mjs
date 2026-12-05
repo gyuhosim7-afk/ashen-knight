@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   LEVEL_CAP,
   KILLS_PER_MINUTE,
+  recommendedLevelForFloor,
   xpForMonsterKill,
   targetMinutesForLevel,
   xpThresholdForLevel,
@@ -13,6 +14,14 @@ import {
   levelUpBonuses,
   generateExperienceTable,
 } from './leveling.mjs';
+
+test('층별 권장 레벨은 진행에 따라 오르고 100레벨에서 멈춘다', () => {
+  assert.equal(recommendedLevelForFloor(1), 2);
+  assert.equal(recommendedLevelForFloor(10), 15);
+  assert.equal(recommendedLevelForFloor(30), 45);
+  assert.equal(recommendedLevelForFloor(99), LEVEL_CAP);
+  assert.throws(() => recommendedLevelForFloor(0), RangeError);
+});
 
 test('몬스터 처치 경험치는 동레벨 기본값과 배율을 적용한다', () => {
   assert.equal(xpForMonsterKill(1), 10);

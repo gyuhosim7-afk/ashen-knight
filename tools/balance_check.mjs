@@ -1,10 +1,10 @@
 // 층마다 "몇 번에 죽이고, 몇 번 맞으면 죽는지" 표를 만든다(rpg 스킬: 목표와 비교).
-// 목표: 일반 몹은 2~4번에 쓰러지고, 플레이어는 일반 몹에게 5~8번 맞으면 죽는다. 정예는 5~10번 / 플레이어 4~8번.
+// 목표: 일반 몹은 2~4번에 쓰러지고, 플레이어는 일반 몹에게 5~30번 맞으면 죽는다. 보스는 체력 1.6배를 적용해 5~16번 / 플레이어 4~18번.
 import { rollItem, rollRarity, computeStats, starterEquip } from '../src/data/items.js';
 import { ENEMY_TYPES } from '../src/data/enemies.js';
 import { avgHit, damageTaken, enemyHp, enemyDmg } from '../src/data/combat.js';
 
-export const BANDS = { normal: { kill: [2, 4.5], survive: [5, 10] }, elite: { kill: [5, 10], survive: [4, 9] } };
+export const BANDS = { normal: { kill: [2, 4.5], survive: [5, 30] }, elite: { kill: [5, 16], survive: [4, 18] } };
 const NORMAL_HIT = (15 + 17) / 2;      // 일반 두 타의 기본 피해(ONE_HAND)
 
 // 그 층까지 가면서 실제로 주웠을 법한 장비를 입은 플레이어(평균).
@@ -31,7 +31,7 @@ export function table(floors = [1, 2, 3, 5, 8, 10]) {
   for (const f of floors) {
     const st = typicalStats(f), hit = avgHit(NORMAL_HIT, st);
     for (const [key, T] of Object.entries(ENEMY_TYPES)) {
-      const kind = T.heavy ? 'elite' : 'normal', hp = enemyHp(T, f), d = damageTaken(enemyDmg(T, f), st.def);
+      const kind = T.heavy ? 'elite' : 'normal', hp = enemyHp(T, f) * (T.heavy ? 1.6 : 1), d = damageTaken(enemyDmg(T, f), st.def);
       rows.push({ floor: f, enemy: key, kind, playerHp: Math.round(st.hp), hit: +hit.toFixed(1), kill: +(hp / hit).toFixed(1), survive: +(st.hp / d).toFixed(1) });
     }
   }

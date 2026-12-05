@@ -37,7 +37,7 @@ body.town #minimapFrame,body.town #info{display:none!important}
 <div id="hud" class="hidden">
   <div id="orbs"><div class="orb hp"><div id="hpFill" class="fill"></div><span id="hpText">100</span></div><div class="orb mp"><div id="mpFill" class="fill"></div><span id="mpText">100</span></div></div>
   <div id="goldHud">금화 0</div>
-  <div id="info"><span id="floorText">1층</span> · 처치 <span id="killText">0</span> <button id="helpBtn" class="hbtn" aria-label="도움말 (H)">?</button><button id="gear" aria-label="설정 (O)">⚙</button></div>
+  <div id="info"><span id="floorText">1층</span> · 권장 Lv <span id="recommendedText">2</span> · 처치 <span id="killText">0</span> <button id="helpBtn" class="hbtn" aria-label="도움말 (H)">?</button><button id="gear" aria-label="설정 (O)">⚙</button></div>
   <div id="progressHud"><strong id="levelLabel">레벨 1</strong><span id="xpLabel">0 / 320 XP</span><div id="xpTrack"><i id="xpFill"></i></div></div>
   <div id="skillBar" aria-label="스킬">
     <button class="skill-btn" data-skill="spin-slash" aria-label="회전 베기"><kbd>1</kbd><span>회전 베기</span><small class="skill-cd"></small></button>
@@ -48,6 +48,7 @@ body.town #minimapFrame,body.town #info{display:none!important}
   <div id="msg"></div>
 </div>
 <div id="labels"></div>
+<div id="bossWarning" class="hidden" role="status" aria-live="polite"><b></b><span></span></div>
 <div id="pickPrompt" class="hidden"></div>
 <div id="exitArrow" class="hidden"><span></span><b>▲</b><i></i></div>
 <div id="cross"></div>
